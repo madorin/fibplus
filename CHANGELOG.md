@@ -1,5 +1,7 @@
 # Changelog
 
+## [7.9.3] - Unreleased
+
 ## [7.9.2] - 2026-11-01
 
 ### Added
