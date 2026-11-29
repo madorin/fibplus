@@ -2,6 +2,19 @@
 
 ## [8.0.1] - Unreleased
 
+### Fixed
+
+#### Datasets and fields
+
+- `AsFloat :=` of `TFIBBCDField` and `TFIBClientBCDField` rounded the binary value of the
+  `Double`, so a decimal half that is slightly below it in binary was rounded down, and only on
+  Win32: `AsFloat := 2.675` stored 2.67 in a `NUMERIC(15,2)` (1.005 stored 1.00 on Win64 too),
+  while `AsCurrency`, `AsString`, `AsBCD` and a query parameter stored 2.68. It rounds now the
+  shortest decimal representation of the `Double`, half away from zero, as `AsFloat` of a
+  `DECFLOAT` field; so do `AsExtended :=` with a value that is a `Double` and `Value :=` with
+  a `varDouble` variant
+  ([#107](https://github.com/madorin/fibplus/issues/107)).
+
 ## [8.0.0] - 2026-11-01
 
 ### Added

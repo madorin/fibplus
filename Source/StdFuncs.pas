@@ -57,6 +57,9 @@ function RescaleInt64(Value: Int64; FromScale, ToScale: Integer; var Rescaled: I
   HalfToEven: Boolean = False): Boolean;
 // Value * 10^Scale (Scale 0..18) rounded half away from zero; False when it doesn't fit Int64
 function ExtendedToScaledInt64(Value: Extended; Scale: Integer; var Scaled: Int64): Boolean;
+// Value * 10^Scale from its shortest decimal representation, rounded half away from zero;
+// False for NaN, Infinity and overflow
+function DoubleToScaledInt64(Value: Double; Scale: Integer; var Scaled: Int64): Boolean;
 // CurrToStrF of a value scaled by Scale, rounded once to Digits; exact beyond the Currency range
 function ScaledCurrToStrF(Value: Int64; Scale: Integer; Format: TFloatFormat; Digits: Integer): string;
 
@@ -120,7 +123,7 @@ type
 implementation
 
 uses
-  StrUtil{$IFDEF C24}, Generics.Collections{$ENDIF};
+  StrUtil, FIBTypes{$IFDEF C24}, Generics.Collections{$ENDIF};
 
 function VariantToStream(Value: Variant; Stream: TStream): Integer;
 { Length of Stream }
@@ -494,6 +497,16 @@ begin
   Result := (IntegerPart >= -Int64Limit) and (IntegerPart < Int64Limit);
   if Result then
     Scaled := Trunc(IntegerPart);
+end;
+
+function DoubleToScaledInt64(Value: Double; Scale: Integer; var Scaled: Int64): Boolean;
+var
+  Bcd: TBcd;
+  BcdScale: Byte;
+begin
+  Result := FBDecimalToBcd(DoubleToFBDecimal(Value), Bcd) and
+    BCDToInt64WithScale(Bcd, Scaled, BcdScale) and
+    RescaleInt64(Scaled, BcdScale, Scale, Scaled);
 end;
 
 // The format of CurrToStrF for FormatNumericString
