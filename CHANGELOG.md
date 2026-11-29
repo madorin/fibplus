@@ -1,5 +1,7 @@
 # Changelog
 
+## [8.0.1] - Unreleased
+
 ## [8.0.0] - 2026-11-01
 
 ### Added
