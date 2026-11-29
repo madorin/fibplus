@@ -28,7 +28,7 @@ Guides: [Events and monitoring](../guide/events-and-monitoring.md).
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `Active` | `Boolean` | `True` | Registers the monitor with the hook. An inactive monitor receives nothing. A monitor created at design time does not register; tracing starts at run time. |
+| `Active` | `Boolean` | `True` | Registers the monitor with the hook. An inactive monitor receives nothing; setting `Active` to `False` also discards the queued events. A monitor created at design time does not register; tracing starts at run time. |
 | `TraceFlags` | `TFIBTraceFlags` | `[tfQPrepare, tfQExecute, tfQFetch, tfConnect, tfTransact]` | Kinds of events that reach `OnSQL`. See [Types](#types). |
 
 The default of `TraceFlags` is set in the constructor. `tfService` and `tfMisc` are off by default.
@@ -39,7 +39,7 @@ Library components such as [TFIBQuery](TFIBQuery.md), [TFIBDatabase](TFIBDatabas
 
 The counters are updated by `TraceFlags` whether or not `Active` is set, and they count the monitors of every process that uses the library. Events from another process can therefore arrive; the `[Application: <exe name>]` line in the text tells which application wrote the event.
 
-Each monitor receives the message in the thread that created it and calls `OnSQL` when the message kind is in `TraceFlags`.
+The reader thread of the application reads each event and adds a copy to the queue of every active monitor; the queue belongs to the monitor and is freed with it. One `WM_FIBSQL_SQL_EVENT` message tells the monitor window that the queue has events, so a busy application gets one message for many events. The monitor empties the queue in the thread that created it and calls `OnSQL` for the events of a kind in `TraceFlags`. The queue holds at most 10000 events: while it is full, the next events are dropped, and the first one that fits again is preceded by an event `[SQL monitor: <n> traces dropped, the queue was full]`, delivered whatever `TraceFlags` is.
 
 ## Types
 
@@ -69,13 +69,13 @@ Each monitor receives the message in the thread that created it and calls `OnSQL
 
 | Name | Description |
 |------|-------------|
-| `Release` | Queues a request to free the monitor; the monitor frees itself when its window receives the request. |
+| `Release` | Queues a request to free the monitor behind the events already traced; the monitor delivers them, then frees itself when its window receives the request. |
 
 ## Events
 
 | Name | Description |
 |------|-------------|
-| `OnSQL` | An event of a kind in `TraceFlags` arrived. `EventText` starts with a line break, then a line `[Application: <exe name>]`, then the text of the event. `EventTime` is the time the event was recorded. Control characters other than tab, line feed, and carriage return are replaced by `#$` and their hexadecimal code. The text goes between processes as UTF-8. A long event is sent in chunks of about 2000 bytes, cut between characters, so one event can call `OnSQL` several times. |
+| `OnSQL` | An event of a kind in `TraceFlags` arrived. `EventText` starts with a line break, then a line `[Application: <exe name>]`, then the text of the event. `EventTime` is the time the event was recorded. Control characters other than tab, line feed, and carriage return are replaced by `#$` and their hexadecimal code. The text goes between processes as UTF-8. A long event is sent in chunks of about 2000 bytes, cut between characters, so one event can call `OnSQL` several times. An exception raised in `OnSQL` goes to `Application.HandleException` when the application has one (VCL), and the next events are still delivered; without one it is raised from the message loop and the events left wait for the next message. `OnSQL` can free the monitor or run a message loop. |
 
 ## Constants
 
@@ -83,7 +83,7 @@ Each monitor receives the message in the thread that created it and calls `OnSQL
 |------|-------|-------------|
 | `WM_MIN_FIBSQL_MONITOR` | `WM_USER` | Lower bound of the window messages used by the monitor. |
 | `WM_MAX_FIBSQL_MONITOR` | `WM_USER + 512` | Upper bound of those messages. |
-| `WM_FIBSQL_SQL_EVENT` | `WM_MIN_FIBSQL_MONITOR + 1` | Message that carries one trace event to the monitor window. |
+| `WM_FIBSQL_SQL_EVENT` | `WM_MIN_FIBSQL_MONITOR + 1` | Message that tells the monitor window that its queue has events; `WParam` and `LParam` are `0`. |
 | `CM_RELEASE` | `$B000 + 33` | Message that frees the monitor; sent by `Release`. |
 
 ## Global routines
