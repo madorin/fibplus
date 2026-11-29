@@ -3779,20 +3779,26 @@ begin
 {$ENDIF}
     Exit;
   end;
-  if ExtendedToScaledInt64(Value, Size, C) then
+  // a Double is rounded as AsFloat
+  if Extended(Double(Value)) = Value then
+    SetAsFloat(Value)
+  else if ExtendedToScaledInt64(Value, Size, C) then
     WriteScaled(C)
   else
     raise EOverflow.CreateFmt(SFieldOutOfRange, [DisplayName]);
 end;
 
-// Through AsExtended: TBCDField goes through Currency
 procedure TFIBBCDField.SetAsFloat(Value: Double);
+var
+  C: Int64;
 begin
   // TField.SetAsExtended of another dataset calls SetAsFloat
   if not HasScaledData then
     inherited SetAsFloat(Value)
+  else if DoubleToScaledInt64(Value, Size, C) then
+    WriteScaled(C)
   else
-    SetAsExtended(Value);
+    raise EOverflow.CreateFmt(SFieldOutOfRange, [DisplayName]);
 end;
 
 // The value as an Int64 scaled by Size

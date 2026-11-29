@@ -482,14 +482,22 @@ procedure TpFIBClientBCDField.SetAsExtended(Value: Extended);
 var
   C: Int64;
 begin
-  if not ExtendedToScaledInt64(Value, Size, C) then
+  // a Double is rounded as AsFloat
+  if Extended(Double(Value)) = Value then
+    SetAsFloat(Value)
+  else if ExtendedToScaledInt64(Value, Size, C) then
+    SetData(@C, False)
+  else
     raise EOverflow.CreateFmt(SFieldOutOfRange, [DisplayName]);
-  SetData(@C, False);
 end;
 
 procedure TpFIBClientBCDField.SetAsFloat(Value: Double);
+var
+  C: Int64;
 begin
-  SetAsExtended(Value);
+  if not DoubleToScaledInt64(Value, Size, C) then
+    raise EOverflow.CreateFmt(SFieldOutOfRange, [DisplayName]);
+  SetData(@C, False);
 end;
 
 procedure TpFIBClientBCDField.SetAsInt64(Value: Int64);
