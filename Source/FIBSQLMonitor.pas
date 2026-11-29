@@ -309,20 +309,25 @@ begin
     FDestroyedFlag^ := True;
   if not(csDesigning in ComponentState) then
   begin
-    if (tfQPrepare in TraceFlags) then
-      InterlockedDecrement(FQPrepareReaderCount^);
-    if (tfQExecute in TraceFlags) then
-      InterlockedDecrement(FQExecuteReaderCount^);
-    if (tfQFetch in TraceFlags) then
-      InterlockedDecrement(FQFetchReaderCount^);
+    // the counters are in the shared memory: none after the unit finalization
+    // (a form freed by Vcl.Forms) or without shared memory
+    if not bDone and (_MonitorHook <> nil) and _MonitorHook.vEventsCreated then
+    begin
+      if (tfQPrepare in TraceFlags) then
+        InterlockedDecrement(FQPrepareReaderCount^);
+      if (tfQExecute in TraceFlags) then
+        InterlockedDecrement(FQExecuteReaderCount^);
+      if (tfQFetch in TraceFlags) then
+        InterlockedDecrement(FQFetchReaderCount^);
 
-    if (tfConnect in TraceFlags) then
-      InterlockedDecrement(FConnectReaderCount^);
-    if (tfTransact in TraceFlags) then
-      InterlockedDecrement(FTransactReaderCount^);
+      if (tfConnect in TraceFlags) then
+        InterlockedDecrement(FConnectReaderCount^);
+      if (tfTransact in TraceFlags) then
+        InterlockedDecrement(FTransactReaderCount^);
 
-    if FActive then
-      MonitorHook.UnregisterMonitor(self);
+      if FActive then
+        MonitorHook.UnregisterMonitor(self);
+    end;
     // the reader queues no trace after UnregisterMonitor
     if FHWnd <> 0 then
       DeallocateHwnd(FHWnd);
@@ -555,7 +560,9 @@ end;
 
 procedure TFIBCustomSQLMonitor.SetTraceFlags(aTraceFlags: TFIBTraceFlags);
 begin
-  if not(csDesigning in ComponentState) then
+  // the counters are in the shared memory
+  if not(csDesigning in ComponentState) and not bDone and (_MonitorHook <> nil) and
+    _MonitorHook.vEventsCreated then
   begin
     if (tfQPrepare in TraceFlags) and not(tfQPrepare in aTraceFlags) then
       InterlockedDecrement(FQPrepareReaderCount^)
@@ -752,7 +759,9 @@ begin
     try
       CreateEvents;
     except
-      SQLMonitor.Active := false;
+      // no shared memory: the reader would use the nil counters
+      SQLMonitor.FActive := false;
+      Exit;
     end;
   if not Assigned(FFIBReaderThread) then
     FFIBReaderThread := TMonitorReaderThread.Create;

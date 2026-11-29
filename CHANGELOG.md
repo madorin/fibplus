@@ -34,6 +34,11 @@
 - `MonitorHook.TerminateWriteThread` and `MonitorHook.Enabled := False` dropped the traces
   waiting for the writer thread when that thread had not started running yet, though the
   queue is meant to be written out first.
+- A `TFIBSQLMonitor` freed after the finalization of `FIBSQLMonitor`, as a form freed by
+  `Vcl.Forms`, updated the reader counters in the shared memory already released, and without
+  the shared memory (the named objects could not be created) the monitor used nil counters
+  and started the reader thread: an access violation in both cases. The monitor now skips the
+  counters then, and stays inactive without the shared memory.
 
 ## [7.9.2] - 2026-11-01
 
