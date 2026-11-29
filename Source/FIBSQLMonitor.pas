@@ -56,6 +56,19 @@ type
     FOnSQLEvent: TFIBSQLEvent;
     FTraceFlags: TFIBTraceFlags;
     FActive: Boolean;
+    // the traces of the reader thread, from FTraceHead on, owned by the monitor
+    FTraces: TList;
+    FTraceHead: Integer;
+    FTracesLock: TRTLCriticalSection;
+    FNotifyPosted: Boolean;
+    FDroppedTraces: Integer;
+    // set by Destroy: OnSQL can free the monitor during the delivery
+    FDestroyedFlag: PBoolean;
+    procedure ClearTraces;
+    function DequeueTrace: TObject;
+    procedure DeliverTraces(var Destroyed: Boolean);
+    procedure PostNotify;
+    procedure QueueTrace(Trace: TObject);
     procedure MonitorWndProc(var Message: TMessage);
     procedure SetActive(const Value: Boolean);
     procedure SetTraceFlags(aTraceFlags: TFIBTraceFlags);
@@ -153,6 +166,9 @@ type
     constructor Create(const Msg: string; DataType: TFIBTraceFlag);
   end;
 
+  // in place of the traces dropped by a full monitor queue, delivered with any TraceFlags
+  TDroppedTracesObject = class(TFIBTraceObject);
+
   TReleaseObject = class(TObject)
   private
     FHandle: THandle;
@@ -166,6 +182,7 @@ type
   TMonitorWriterThread = class(TThread)
   private
     StopExec: Boolean;
+    FStopping: Boolean;
     FMonitorMsgs: TList;
     FQueueLock: TRTLCriticalSection;
     FQueueEvent: THandle;
@@ -192,6 +209,7 @@ type
     procedure BeginRead;
     procedure EndRead;
     procedure ReadSQLData;
+    procedure QueueToMonitors;
     procedure Execute; override;
   public
     constructor Create;
@@ -214,6 +232,8 @@ const
   cMaxBufferSize = cMonitorHookSize - (9 * SizeOf(Integer)) - SizeOf(TDateTime)
     - 2 * SizeOf(Byte);
   cDefaultTimeout = 1000; // 1 seconds
+  // per monitor, as the message queue of a thread
+  cMaxQueuedTraces = 10000;
 
 var
   FSharedBuffer, FWriteLock, FWriteEvent, FWriteFinishedEvent, FReadEvent,
@@ -274,6 +294,8 @@ end;
 constructor TFIBCustomSQLMonitor.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  InitializeCriticalSection(FTracesLock);
+  FTraces := TList.Create;
   FActive := true;
   if not(csDesigning in ComponentState) then
   begin
@@ -285,47 +307,229 @@ end;
 
 destructor TFIBCustomSQLMonitor.Destroy;
 begin
-  // freed after the unit finalization (a form freed by Vcl.Forms) or without shared memory
-  if not(csDesigning in ComponentState) and
-    (bDone or (_MonitorHook = nil) or not _MonitorHook.FEventsCreated) then
+  // a delivery in progress stops at the next trace
+  if FDestroyedFlag <> nil then
+    FDestroyedFlag^ := True;
+  if not(csDesigning in ComponentState) then
   begin
+    // the counters are in the shared memory: none after the unit finalization
+    // (a form freed by Vcl.Forms) or without shared memory
+    if not bDone and (_MonitorHook <> nil) and _MonitorHook.FEventsCreated then
+    begin
+      if (tfQPrepare in TraceFlags) then
+        InterlockedDecrement(FQPrepareReaderCount^);
+      if (tfQExecute in TraceFlags) then
+        InterlockedDecrement(FQExecuteReaderCount^);
+      if (tfQFetch in TraceFlags) then
+        InterlockedDecrement(FQFetchReaderCount^);
+
+      if (tfConnect in TraceFlags) then
+        InterlockedDecrement(FConnectReaderCount^);
+      if (tfTransact in TraceFlags) then
+        InterlockedDecrement(FTransactReaderCount^);
+
+      if FActive then
+        MonitorHook.UnregisterMonitor(self);
+    end;
+    // the reader queues no trace after UnregisterMonitor
     if FHWnd <> 0 then
-      DeallocateHwnd(FHWnd);
-  end
-  else if not(csDesigning in ComponentState) then
+      DeallocateHWnd(FHWnd);
+    FHWnd := 0;
+  end;
+  // nil when the constructor failed
+  if FTraces <> nil then
   begin
-    if (tfQPrepare in TraceFlags) then
-      InterlockedDecrement(FQPrepareReaderCount^);
-    if (tfQExecute in TraceFlags) then
-      InterlockedDecrement(FQExecuteReaderCount^);
-    if (tfQFetch in TraceFlags) then
-      InterlockedDecrement(FQFetchReaderCount^);
-
-    if (tfConnect in TraceFlags) then
-      InterlockedDecrement(FConnectReaderCount^);
-    if (tfTransact in TraceFlags) then
-      InterlockedDecrement(FTransactReaderCount^);
-
-    if FActive then
-      MonitorHook.UnregisterMonitor(self);
-    DeallocateHwnd(FHWnd);
+    ClearTraces;
+    FTraces.Free;
+    DeleteCriticalSection(FTracesLock);
   end;
   inherited Destroy;
 end;
 
+procedure TFIBCustomSQLMonitor.ClearTraces;
+var
+  i: Integer;
+begin
+  EnterCriticalSection(FTracesLock);
+  try
+    for i := FTraceHead to FTraces.Count - 1 do
+      TObject(FTraces[i]).Free;
+    FTraces.Clear;
+    FTraceHead := 0;
+    FDroppedTraces := 0;
+  finally
+    LeaveCriticalSection(FTracesLock);
+  end;
+end;
+
+// a head index instead of Delete(0): a backlog is delivered in linear time
+function TFIBCustomSQLMonitor.DequeueTrace: TObject;
+var
+  i: Integer;
+begin
+  EnterCriticalSection(FTracesLock);
+  try
+    if FTraceHead >= FTraces.Count then
+      Result := nil
+    else
+    begin
+      Result := TObject(FTraces[FTraceHead]);
+      Inc(FTraceHead);
+      if FTraceHead = FTraces.Count then
+      begin
+        FTraces.Clear;
+        FTraceHead := 0;
+      end
+      else if (FTraceHead >= 256) and (FTraceHead * 2 >= FTraces.Count) then
+      begin
+        for i := FTraceHead to FTraces.Count - 1 do
+          FTraces[i - FTraceHead] := FTraces[i];
+        FTraces.Count := FTraces.Count - FTraceHead;
+        FTraceHead := 0;
+      end;
+    end;
+  finally
+    LeaveCriticalSection(FTracesLock);
+  end;
+end;
+
+// delivers the traces queued before the call, one at a time for an OnSQL that
+// runs a message loop (a nested call delivers the next ones); no field is used
+// once OnSQL has freed the monitor (Destroyed)
+procedure TFIBCustomSQLMonitor.DeliverTraces(var Destroyed: Boolean);
+var
+  Count: Integer;
+  Trace: TFIBTraceObject;
+  Notify: Boolean;
+begin
+  EnterCriticalSection(FTracesLock);
+  try
+    // the traces queued from now on post a message of their own
+    FNotifyPosted := False;
+    Count := FTraces.Count - FTraceHead;
+  finally
+    LeaveCriticalSection(FTracesLock);
+  end;
+  try
+    while Count > 0 do
+    begin
+      Trace := TFIBTraceObject(DequeueTrace);
+      // delivered by a nested call or cleared by Active := False
+      if Trace = nil then
+        Break;
+      Dec(Count);
+      try
+        if Assigned(FOnSQLEvent) and
+          ((Trace.FDataType in FTraceFlags) or (Trace is TDroppedTracesObject)) then
+          try
+            FOnSQLEvent(Trace.FMsg, Trace.FTimeStamp);
+          except
+            // as a VCL form or data module does: the next traces are delivered
+            if not Assigned(ApplicationHandleException) then
+              raise;
+            if Destroyed then
+              ApplicationHandleException(nil)
+            else
+              ApplicationHandleException(Self);
+          end;
+      finally
+        Trace.Free;
+      end;
+      if Destroyed then
+        Exit;
+    end;
+  finally
+    // traces left by an exception
+    if not Destroyed then
+    begin
+      EnterCriticalSection(FTracesLock);
+      try
+        Notify := (FTraceHead < FTraces.Count) and not FNotifyPosted;
+        if Notify then
+          FNotifyPosted := True;
+      finally
+        LeaveCriticalSection(FTracesLock);
+      end;
+      if Notify then
+        PostNotify;
+    end;
+  end;
+end;
+
+procedure TFIBCustomSQLMonitor.PostNotify;
+begin
+  // a full message queue: the next trace posts again, the queued ones wait
+  if not PostMessage(FHWnd, WM_FIBSQL_SQL_EVENT, 0, 0) then
+  begin
+    EnterCriticalSection(FTracesLock);
+    FNotifyPosted := False;
+    LeaveCriticalSection(FTracesLock);
+  end;
+end;
+
+// called by the reader thread under CS, which keeps the monitor alive;
+// one message for all the traces queued until it is handled
+procedure TFIBCustomSQLMonitor.QueueTrace(Trace: TObject);
+var
+  Notify: Boolean;
+begin
+  EnterCriticalSection(FTracesLock);
+  try
+    // bounded while the application handles no messages
+    if FTraces.Count - FTraceHead >= cMaxQueuedTraces then
+    begin
+      Trace.Free;
+      Inc(FDroppedTraces);
+    end
+    else
+    begin
+      if FDroppedTraces > 0 then
+      begin
+        FTraces.Add(TDroppedTracesObject.Create(CRLF + '[SQL monitor: ' +
+          IntToStr(FDroppedTraces) + ' traces dropped, the queue was full]', tfMisc));
+        FDroppedTraces := 0;
+      end;
+      FTraces.Add(Trace);
+    end;
+    Notify := not FNotifyPosted;
+    FNotifyPosted := True;
+  finally
+    LeaveCriticalSection(FTracesLock);
+  end;
+  if Notify then
+    PostNotify;
+end;
+
 procedure TFIBCustomSQLMonitor.MonitorWndProc(var Message: TMessage);
 var
-  st: TFIBTraceObject;
+  Destroyed: Boolean;
+  OuterFlag: PBoolean;
 begin
   case Message.Msg of
-    WM_FIBSQL_SQL_EVENT:
+    // CM_RELEASE after the traces queued before Release
+    WM_FIBSQL_SQL_EVENT, CM_RELEASE:
       begin
-        st := TFIBTraceObject(Message.LParam);
-        if (Assigned(FOnSQLEvent)) and (st.FDataType in FTraceFlags) then
-          FOnSQLEvent(st.FMsg, st.FTimeStamp);
-        st.Free;
+        // OnSQL can free the monitor, directly or by a CM_RELEASE handled in a
+        // nested message loop; an outer delivery learns it from OuterFlag
+        Destroyed := False;
+        OuterFlag := FDestroyedFlag;
+        FDestroyedFlag := @Destroyed;
+        try
+          DeliverTraces(Destroyed);
+        finally
+          if Destroyed then
+          begin
+            if OuterFlag <> nil then
+              OuterFlag^ := True;
+          end
+          else
+          begin
+            FDestroyedFlag := OuterFlag;
+            if Message.Msg = CM_RELEASE then
+              Free;
+          end;
+        end;
       end;
-    CM_RELEASE: Free;
   else
     Message.Result := DefWindowProc(FHWnd, Message.Msg, Message.WParam, Message.LParam);
   end;
@@ -345,7 +549,11 @@ begin
       if FActive then
         MonitorHook.RegisterMonitor(self)
       else
+      begin
         MonitorHook.UnregisterMonitor(self);
+        // no OnSQL after the deactivation
+        ClearTraces;
+      end;
   end;
 end;
 
@@ -814,6 +1022,9 @@ end;
 
 procedure TFIBSQLMonitorHook.UnregisterMonitor (SQLMonitor: TFIBCustomSQLMonitor);
 begin
+  // a monitor whose constructor failed before RegisterMonitor
+  if not Assigned(FFIBReaderThread) then
+    Exit;
   FFIBReaderThread.RemoveMonitor(SQLMonitor);
   if FFIBReaderThread.FMonitors.Count = 0 then
   begin
@@ -861,9 +1072,11 @@ destructor TMonitorWriterThread.Destroy;
 var
   i: TFIBListIndex;
 begin
-  // the queue is written out first, unless StopExec is set
-  Terminate;
+  // the queue is written out first, unless StopExec is set; not Terminate,
+  // which makes a thread that has not started yet skip Execute and the queue
+  FStopping := True;
   SetEvent(FQueueEvent);
+  WaitFor;
   inherited Destroy;
   for i := 0 to FMonitorMsgs.Count - 1 do
     TObject(FMonitorMsgs[i]).Free;
@@ -908,7 +1121,7 @@ begin
     Item := Dequeue;
     if Item = nil then
     begin
-      if Terminated then
+      if FStopping then
         Break;
       WaitForSingleObject(FQueueEvent, INFINITE);
       Continue;
@@ -1109,28 +1322,30 @@ begin
 end;
 
 procedure TMonitorReaderThread.Execute;
-var
-  i: TFIBListIndex;
-  FTemp: TFIBTraceObject;
 begin
   while (not Terminated) and (not bDone) do
-  begin
     ReadSQLData;
-    if not IsBlank(st.FMsg) then
+end;
+
+procedure TMonitorReaderThread.QueueToMonitors;
+var
+  i: TFIBListIndex;
+  Trace: TFIBTraceObject;
+begin
+  if IsBlank(st.FMsg) then
+    Exit;
+  // RemoveMonitor changes the list in another thread
+  EnterCriticalSection(CS);
+  try
+    for i := 0 to FMonitors.Count - 1 do
     begin
-      // RemoveMonitor changes the list in another thread
-      EnterCriticalSection(CS);
-      try
-        for i := 0 to FMonitors.Count - 1 do
-        begin
-          FTemp := TFIBTraceObject.Create(st.FMsg, st.FDataType);
-          if not PostMessage(TFIBCustomSQLMonitor(FMonitors[i]).Handle, WM_FIBSQL_SQL_EVENT, 0, LParam(FTemp)) then
-            FTemp.Free;
-        end;
-      finally
-        LeaveCriticalSection(CS);
-      end;
+      Trace := TFIBTraceObject.Create(st.FMsg, st.FDataType);
+      // the time of the traced operation, not of the reading
+      Trace.FTimeStamp := st.FTimeStamp;
+      TFIBCustomSQLMonitor(FMonitors[i]).QueueTrace(Trace);
     end;
+  finally
+    LeaveCriticalSection(CS);
   end;
 end;
 
@@ -1149,6 +1364,9 @@ begin
         st.FMsg := string(AnsiString(Text));
       st.FDataType := TFIBTraceFlag(FTraceDataType^);
       st.FTimeStamp := TDateTime(FTimeStamp^);
+      // before EndRead lets the writer go on: a CM_RELEASE it posts next
+      // finds the trace in the queue of the monitor
+      QueueToMonitors;
     finally
       EndRead;
     end;

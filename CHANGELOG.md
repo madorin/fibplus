@@ -15,6 +15,25 @@
   a `varDouble` variant
   ([#107](https://github.com/madorin/fibplus/issues/107)).
 
+#### SQL monitor
+
+- `TFIBSQLMonitor` leaked the trace events still waiting in its window's message queue when it
+  was freed or deactivated, and the event being delivered when `OnSQL` raised an exception. The
+  events now wait in a queue that belongs to the monitor and is freed with it; one
+  `WM_FIBSQL_SQL_EVENT` message, with `LParam = 0`, tells the window that the queue has events.
+  So a busy application no longer loses events silently when its message queue is full (10000
+  messages); the monitor queue holds 10000 events and reports the ones it drops with a
+  `[SQL monitor: <n> traces dropped, the queue was full]` event. An exception in `OnSQL` goes to
+  `Application.HandleException` and the next events are still delivered; `OnSQL` can free the
+  monitor. `Release` delivers the events traced before it, which could arrive after the monitor
+  was freed. `Active := False` discards the queued events, so `OnSQL` is not called after it.
+  `EventTime` is the time of the traced operation, not the time the monitor read it. A monitor
+  whose constructor failed no longer raises an access violation in its destructor
+  ([#105](https://github.com/madorin/fibplus/pull/105)).
+- `MonitorHook.TerminateWriteThread` and `MonitorHook.Enabled := False` dropped the traces
+  waiting for the writer thread when that thread had not started running yet, though the
+  queue is meant to be written out first.
+
 ## [8.0.0] - 2026-11-01
 
 ### Added
