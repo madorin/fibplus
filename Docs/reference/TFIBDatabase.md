@@ -39,6 +39,43 @@ end;
 
 Guides: [Connections](../guide/connections.md), [Transactions](../guide/transactions.md), [Timeouts](../guide/timeouts.md), [Firebird versions](../guide/firebird-versions.md), [Events and monitoring](../guide/events-and-monitoring.md).
 
+## Parallel TCP attachments
+
+Each worker must create, open, and free its own `TFIBDatabase` and own its
+associated transaction and query objects. For example, this routine can be
+called from each worker with a different branch's TCP connection name.
+
+```pascal
+procedure CheckBranch(const ADatabaseName, AUserName, APassword: string);
+var
+  LDatabase: TFIBDatabase;
+begin
+  LDatabase := TFIBDatabase.Create(nil);
+  try
+    LDatabase.DBName := ADatabaseName; // e.g. branch01/3050:inventory
+    LDatabase.ConnectParams.UserName := AUserName;
+    LDatabase.ConnectParams.Password := APassword;
+    LDatabase.UseLoginPrompt := False;
+    LDatabase.AllowParallelTCPAttach := True;
+    LDatabase.Open();
+  finally
+    LDatabase.Free();
+  end;
+end;
+```
+
+Set `AllowParallelTCPAttach` on each participating connection. FIBPlus still
+serializes connection setup, but releases the shared lock before the Firebird
+client starts its TCP attach. A slow or unreachable branch can therefore time
+out independently while healthy branches attach. The option does not change
+the client timeout or make a single connection object safe to share across threads.
+
+The default retains existing serialization. The opt-in recognizes
+`host:database`, `host/port:database`, and
+Firebird `inet://`, `inet4://`, and `inet6://` URLs. Local, XNET,
+named-pipe, and unrecognized names stay serialized. Connections with a
+configured crypt-key callback or value also stay serialized.
+
 ## Published properties
 
 Available in the Object Inspector. When the component is dropped on a form at design time, `SynchronizeTime`, `UpperOldNames`, `UseLoginPrompt`, `SQLDialect`, `ConnectParams.CharSet`, and `DesignDBOptions` take their initial values from the design-time default settings (`Def*` variables of `FIBProps`).
@@ -47,6 +84,7 @@ Available in the Object Inspector. When the component is dropped on a form at de
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
+| `AllowParallelTCPAttach` | `Boolean` | `False` | Let distinct Firebird connections with explicit TCP names attach concurrently. See [Parallel TCP attachments](#parallel-tcp-attachments). |
 | `AutoReconnect` | `Boolean` | `False` | When a component needs the connection and it is closed, connect again. The `UseLoginPrompt` value is ignored for this and restored afterwards. With an empty `ConnectParams.Password` there is one attempt, with the login dialog. With a password the first attempt has no dialog; if it fails, a second attempt is made with the dialog. The error of the last attempt is raised. |
 | `Connected` | `Boolean` | | Opens or closes the connection. While the form loads, the value is kept and applied after loading. |
 | `ConnectParams` | `TFIBConnectParams` | | Typed access to common `DBParams` entries, see [ConnectParams](#connectparams). |

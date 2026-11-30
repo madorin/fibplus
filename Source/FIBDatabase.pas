@@ -1,4 +1,4 @@
-{***************************************************************}
+﻿{***************************************************************}
 { FIBPlus - component library for direct access to Firebird and }
 { InterBase databases                                           }
 {                                                               }
@@ -245,6 +245,7 @@ type
     // Many transaction components can be specified, but this is the primary, or default one to use.
     FDefaultUpdateTransaction: TFIBTransaction; //
     FStreamedConnected: Boolean;
+    FAllowParallelTCPAttach: Boolean;
     // Used for delaying the opening of the database.
     FTimer: TFIBTimer; // The timer ID.
     FUserNames: TStringList; // For use only with GetUserNames
@@ -705,6 +706,7 @@ type
     property Connected: Boolean read GetConnected write SetConnected stored GetStoreConnected;
     property BlobSwapSupport: TFIBBlobSwapSupport read FBlobSwapSupport write SetBlobSwapSupport;
     property DBName: string read GetDatabaseName write SetDatabaseName;
+    property AllowParallelTCPAttach: Boolean read FAllowParallelTCPAttach write FAllowParallelTCPAttach default False;
     property DBParams: TFIBDBParams read FDBParams write SetDBParams;
     property DefaultTransaction: TFIBTransaction read FDefaultTransaction write SetDefaultTransaction;
     property DefaultUpdateTransaction: TFIBTransaction read FDefaultUpdateTransaction write SetDefaultUpdateTransaction;
@@ -3042,6 +3044,42 @@ end;
   *  Open a database connection.
 *)
 
+//------------------------------------------------------------------------------
+// 2026-11-30: Ertan
+// Only explicit TCP names may opt out of serialization.
+function IsTCPAttachName(const AName: string): Boolean;
+var
+  LScheme: string;
+  LSeparator: Integer;
+  LPortSeparator: Integer;
+  I: Integer;
+begin
+  LSeparator := Pos('://', AName);
+  if LSeparator > 0 then
+  begin
+    LScheme := Copy(AName, Low(AName), LSeparator - 1);
+    Exit(SameText(LScheme, 'inet') or SameText(LScheme, 'inet4') or SameText(LScheme, 'inet6'));
+  end;
+
+  LSeparator := Pos(':', AName);
+  // A single-letter prefix can be a Windows drive, including drive-relative paths.
+  if (LSeparator <= 2) or (LSeparator = Length(AName)) then
+    Exit(False);
+  LPortSeparator := Pos('/', AName);
+  if (LPortSeparator > 0) and (LPortSeparator < LSeparator) and
+    ((LPortSeparator = Low(AName)) or (LPortSeparator = LSeparator - 1)) then
+    Exit(False);
+  for I := Low(AName) to LSeparator - 1 do
+  begin
+    if I = LPortSeparator then
+      Continue;
+    if not CharInSet(AName[I], ['0'..'9', 'A'..'Z', 'a'..'z', '_', '.', '-']) then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+//------------------------------------------------------------------------------
 procedure TFIBDatabase.Open(RaiseExcept: Boolean = True);
 const
   S_OK = 0;
@@ -3056,6 +3094,7 @@ var
   AttachName: AnsiString;
   UTF8Name: UTF8String;
   PendingError: TObject;
+  LConnectLockHeld: Boolean;
 begin
   if Connected then
     Exit;
@@ -3086,7 +3125,8 @@ begin
   *)
   if FUseLoginPrompt and not Login then
     FIBError(feOperationCancelled, [nil]);
-  ConnectLock.Acquire;
+  ConnectLock.Acquire();
+  LConnectLockHeld := True;
   try
     (*
       * Generate a new DPB if necessary
@@ -3122,6 +3162,16 @@ begin
           FCryptKeyCallback := TFIBCryptKeyCallback.Create(Self, DoCryptKeyRequest);
         Call(FCryptKeyCallback.Activate(FClientLibrary, SV), True);
       end;
+    // 2026-11-30: Ertan
+    // DPB preparation is serialized; a TCP network wait need not be.
+    if FAllowParallelTCPAttach and
+      not UseCryptKey and
+      (FClientLibrary.Version.Product = fpFirebird) and
+      IsTCPAttachName(FDBName) then
+    begin
+      ConnectLock.Release();
+      LConnectLockHeld := False;
+    end;
     try
       // length 0: null terminated
       isc_res := Call(FClientLibrary.isc_attach_database(SV, 0,
@@ -3131,7 +3181,8 @@ begin
         FCryptKeyCallback.Deactivate(FClientLibrary);
     end;
   finally
-    ConnectLock.Release
+    if LConnectLockHeld then
+      ConnectLock.Release();
   end;
 
   if isc_res > 0 then
