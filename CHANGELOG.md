@@ -16,6 +16,15 @@
 
 ### Fixed
 
+#### Connection and transactions
+
+- Unloading a DLL that links FIBPlus statically called `fb_shutdown`, also in 7.9, which stops
+  the client library for the whole process: the connections of the host EXE that uses the same
+  `fbclient.dll` broke and no new ones could be made until the process was restarted. Only an
+  EXE calls `fb_shutdown` before unloading the client now; in a DLL the client shuts itself
+  down when it is really unloaded
+  ([#109](https://github.com/madorin/fibplus/issues/109)).
+
 #### Datasets and fields
 
 - `pfSetRequiredFields` set `Required` to `False` on every field, also in 7.9: executing the
