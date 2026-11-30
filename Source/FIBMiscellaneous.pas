@@ -707,6 +707,9 @@ end;
 function TFIBFieldStream.Call(ErrCode: ISC_STATUS; RaiseError: Boolean): ISC_STATUS;
 begin
   Result := 0;
+  // before the transaction, that would report the warnings as its own
+  if (ErrCode = 0) and (FDatabase <> nil) then
+    FDatabase.CheckWarning(Self);
   if Transaction <> nil then
     Result := Transaction.Call(ErrCode, RaiseError)
   else if RaiseError and (ErrCode > 0) then

@@ -132,6 +132,7 @@ Events are listed in [Events](#events).
 | `TFIBLostConnectEvent` | `procedure(Database: TFIBDatabase; E: EFIBError; var Actions: TFIBLostConnectAction; var DoRaise: Boolean) of object` |
 | `TFIBRestoreConnectEvent` | `procedure(Database: TFIBDatabase) of object` |
 | `TFIBAcceptCacheSchemaEvent` | `procedure(const ObjName: string; var Accept: Boolean) of object`. Was `TpFIBAcceptCacheSchema`. |
+| `TFIBWarningEvent` | `procedure(Sender: TObject; Warning: EFIBServerWarning) of object`. `Sender` is the object whose call returned the warnings, see [Warnings](#warnings). |
 
 ## ConnectParams
 
@@ -226,6 +227,30 @@ When the server drops the attachment (network failure, server shutdown), the dat
 `ExTestConnected` raises the error again when the handler sets `DoRaise` to `True`; it starts as `False` there. With `WaitForRestoreConnect` set to `0`, `laWaitRestore` does no more than `laCloseConnect`.
 
 Each timer tick calls `RestoreConnect`: it stops the timer, sets `Connected` to `True`, and calls `AfterRestoreConnect`. A successful `Open` also stops the timer. When connecting fails with an `EFIBError`, `OnErrorRestoreConnect` is called. `Actions` starts as `laWaitRestore` when the timer was running, else as `laIgnore`. Set it to `laWaitRestore` to wait for another interval or to `laTerminateApp` to terminate; any other value stops the attempts. `DoRaise` starts as `False` and is not used.
+
+## Warnings
+
+A server call can succeed and still return warnings, for example `REVOKE` of a privilege that was never granted ("SELECT on T is not granted to U"). Without a handler they are ignored. `OnWarning` receives them after each call that succeeds with warnings:
+
+| Sender | Calls |
+|--------|-------|
+| a [TFIBQuery](TFIBQuery.md) (also the query of a dataset) | prepare, execute, fetch, BLOB calls of its fields; the event of its `Database` |
+| a [TFIBTransaction](TFIBTransaction.md) | start, commit, rollback, `ExecSQLImmediate`; the event of its first database |
+| a BLOB stream | BLOB calls; the event of its database |
+| the database | its own calls: connect, server information, `CreateDatabase` |
+
+Each warning reaches the handler once, from the object that made the call. `Warning` is an `EFIBServerWarning` (unit `FIB`) that is freed after the handler returns, so a handler that keeps it must copy what it needs. Its `ErrorCodes` hold the warning codes, `ErrorArgument` and `ErrorNumber` their arguments, and `Message` the text of the server, built with the global `IBErrorMessages` options. `SQLCode` is `0` and `SQLState` is `00000`.
+
+The handler is called during the call of the component, after the server did the work. An exception raised in it leaves the component in an intermediate state: the cursor of a `SELECT` stays open on the server, `AutoCommit` and the after-execute steps do not run. Collect the warnings and check them after the operation:
+
+```delphi
+procedure TMainForm.DatabaseWarning(Sender: TObject; Warning: EFIBServerWarning);
+begin
+  Warnings.Add(Warning.Message);
+end;
+```
+
+`Warnings` is a `TStringList` of the form. A warning raised inside PSQL, by `EXECUTE STATEMENT` in a procedure for example, does not reach the client (checked on *Firebird 5*).
 
 ## Run-time properties
 
@@ -458,10 +483,11 @@ For descendant authors.
 | `BeforeEndTransaction` | A transaction of this database is about to end. `Action` and `Force` tell how. Does not run for an inactive transaction, which raises `feNotInTransaction` first. |
 | `AfterEndTransaction` | The same transaction ended. |
 | `OnAcceptCacheSchema` | A cached table entry is being validated, see [Schema cache](#schema-cache). |
-
-The transaction events run for every `TFIBTransaction` that has this database as `DefaultDatabase`, in addition to the events of the transaction itself, except for a transaction with `Internal` set to `True`. The database event runs first before a start or end and last after it, see [TFIBTransaction](TFIBTransaction.md#events).
 | `OnIdleConnect` | The `Timeout` timer expired. Set `Action` to `aiKeepLiveConnect` to keep the connection; `IdleTicks` is the time since the last activity. |
 | `OnTimeout` | After the client closed the connection because of `Timeout`. |
+| `OnWarning` | A call succeeded with warnings, see [Warnings](#warnings). |
+
+The transaction events run for every `TFIBTransaction` that has this database as `DefaultDatabase`, in addition to the events of the transaction itself, except for a transaction with `Internal` set to `True`. The database event runs first before a start or end and last after it, see [TFIBTransaction](TFIBTransaction.md#events).
 
 ## See also
 

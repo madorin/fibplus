@@ -3864,6 +3864,9 @@ function TFIBQuery.Call(ErrCode: ISC_STATUS; RaiseError: Boolean): ISC_STATUS;
 begin
   Reset8087CW;
   Result := 0;
+  // before the transaction, that would report the warnings as its own
+  if (ErrCode = 0) and (Database <> nil) then
+    Database.CheckWarning(Self);
   if Transaction <> nil then
     Result := Transaction.Call(ErrCode, False);
   if (ErrCode > 0) and RaiseError then

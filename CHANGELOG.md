@@ -2,6 +2,15 @@
 
 ## [8.0.1] - Unreleased
 
+### Added
+
+- `TFIBDatabase.OnWarning` receives the warnings of the server calls that succeed (for example
+  `REVOKE` of a privilege that was never granted), which were ignored so far. `Sender` is the
+  query, transaction, BLOB stream or database that made the call, and `Warning` an
+  `EFIBServerWarning` with the server text and the warning codes in `ErrorCodes`. Without a
+  handler nothing changes and nothing is read from the status vector
+  ([#106](https://github.com/madorin/fibplus/pull/106)).
+
 ### Fixed
 
 #### Datasets and fields

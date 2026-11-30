@@ -77,6 +77,9 @@ type
   end;
 
   EFIBInterBaseError = class(EFIBError);
+  // The warnings of a call that succeeded, ErrorCodes holds the warning codes:
+  // TFIBDatabase.OnWarning receives it, FIBPlus never raises it
+  EFIBServerWarning = class(EFIBError);
   EFIBClientError = class(EFIBError);
 
   TFIBErrorMessageOption = (
@@ -367,6 +370,8 @@ function FIBVersionString: string;
 procedure FIBError(ErrMess: TFIBClientError; const Args: array of const);
 
 procedure IBError(ClientLibrary: IFIBClientLibrary; Sender: TObject);
+// The warnings of the last call, nil without any; the caller frees it
+function IBWarning(ClientLibrary: IFIBClientLibrary; Sender: TObject): EFIBServerWarning;
 
 procedure RegisterErrorHandler(AErrorHandler: TComponent);
 // With a handler, only that handler is unregistered
@@ -491,6 +496,7 @@ procedure EFIBError.ReadStatusVector(Status: PISC_STATUS; CodePage: Word);
 var
   Count, Target, Len: Integer;
   Argument: AnsiString;
+  Warnings: Boolean;
 
   procedure AddArgument;
   var
@@ -515,6 +521,7 @@ var
   end;
 
 begin
+  Warnings := Self is EFIBServerWarning;
   Count := 0;
   Target := -1;
   FErrorCodes := nil;
@@ -523,7 +530,9 @@ begin
   while Status^ <> isc_arg_end do
     // an argument type code: small on Win64 too
     case Long(Status^) of
-      isc_arg_gds:
+      // an error keeps the error codes, a warning the warning codes
+      isc_arg_gds, isc_arg_warning:
+        if (Long(Status^) = isc_arg_warning) = Warnings then
         begin
           Inc(Status);
           SetLength(FErrorCodes, Count + 1);
@@ -533,8 +542,8 @@ begin
           Target := Count;
           Inc(Count);
           Inc(Status);
-        end;
-      isc_arg_warning:
+        end
+        else
         begin
           Target := -1;
           Inc(Status, 2);
@@ -578,7 +587,12 @@ begin
     Result := FIBCodePageSystem;
 end;
 
-procedure IBError(ClientLibrary: IFIBClientLibrary; Sender: TObject);
+type
+  TFIBErrorClass = class of EFIBError;
+
+// An exception of ErrorClass with the messages and codes of the status vector
+function StatusVectorError(ErrorClass: TFIBErrorClass; ClientLibrary: IFIBClientLibrary;
+  Sender: TObject): EFIBError;
 var
   SQLCode: Long;
   local_buffer: array [0 .. FIBHugeLocalBufferLength - 1] of AnsiChar;
@@ -586,31 +600,19 @@ var
   SQLMessageText: string;
   status_vector: PISC_STATUS;
   IBErrorMessages: TFIBErrorMessageOptions;
-
-  InterBaseError: EFIBInterBaseError;
-  RaiseExcept: Boolean;
   tmpStr: string;
   L: Integer;
   ErrorSQLState: FIBByteString;
   CodePage, ItemCodePage: Word;
 begin
-  (*
-    * Initialize the working user message.
-    * Get a local reference to the status vector.
-    * Get a local copy of the IBErrorMessages options.
-    * Get the SQL error code.
-  *)
   status_vector := StatusVector;
   IBErrorMessages := GetIBErrorMessages;
   SQLCode := ClientLibrary.isc_sqlcode(status_vector);
   ErrorSQLState := ClientLibrary.fb_sqlstate(status_vector);
   CodePage := StatusVectorCodePage(Sender);
-  IBMessageText := '';
   SQLMessageText := '';
-  (*
-    * Maybe show the SQL Error message
-  *)
-  if (ShowSQLMessage in IBErrorMessages) then
+  // the SQL message (a warning has no SQLCODE)
+  if (ShowSQLMessage in IBErrorMessages) and (SQLCode <> 0) then
     begin
       // SQLCODE is -999..100
       ClientLibrary.isc_sql_interprete(Short(SQLCode), local_buffer, FIBBigLocalBufferLength);
@@ -625,11 +627,8 @@ begin
             SQLMessageText := SQLMessageText + '.' + sLineBreak;
         end;
     end;
-  (*
-    * Maybe show the interbase error messages
-  *)
-  IBMessageText := '';
-  if (ShowSQLState in IBErrorMessages) and (Length(ErrorSQLState) > 0) then
+  // the server messages; 00000 (success) is the state of a warning without one
+  if (ShowSQLState in IBErrorMessages) and (Length(ErrorSQLState) > 0) and (ErrorSQLState <> '00000') then
     IBMessageText := 'SQL error state =' + string(ErrorSQLState) + sLineBreak
   else
     IBMessageText := '';
@@ -654,13 +653,18 @@ begin
           L := ClientLibrary.fb_Interpret(local_buffer, FIBHugeLocalBufferLength, @status_vector);
         end;
     end;
-  (*
-    * Finally raise the exception
-  *)
-  RaiseExcept := true;
-  InterBaseError := EFIBInterBaseError.CreateEx(SQLCode, IBMessageText, SQLMessageText, '', Sender);
-  InterBaseError.FSQLState := ErrorSQLState;
-  InterBaseError.ReadStatusVector(StatusVector, CodePage);
+  Result := ErrorClass.CreateEx(SQLCode, IBMessageText, SQLMessageText, '', Sender);
+  Result.FSQLState := ErrorSQLState;
+  Result.ReadStatusVector(StatusVector, CodePage);
+end;
+
+procedure IBError(ClientLibrary: IFIBClientLibrary; Sender: TObject);
+var
+  InterBaseError: EFIBError;
+  RaiseExcept: Boolean;
+begin
+  RaiseExcept := True;
+  InterBaseError := StatusVectorError(EFIBInterBaseError, ClientLibrary, Sender);
   try
     if ErrorHandlerRegistered then
       IBErrorHandler.DoOnErrorEvent(Sender, InterBaseError, RaiseExcept);
@@ -672,6 +676,23 @@ begin
     raise InterBaseError
   else
     InterBaseError.Free;
+end;
+
+// A call that succeeded leaves isc_arg_gds, 0 and then the warnings
+function StatusVectorHasWarning: Boolean;
+var
+  V: PFIBStatusVector;
+begin
+  V := @FStatusVector;
+  Result := (V^[0] = isc_arg_gds) and (V^[1] = 0) and (V^[2] = isc_arg_warning);
+end;
+
+function IBWarning(ClientLibrary: IFIBClientLibrary; Sender: TObject): EFIBServerWarning;
+begin
+  if StatusVectorHasWarning then
+    Result := EFIBServerWarning(StatusVectorError(EFIBServerWarning, ClientLibrary, Sender))
+  else
+    Result := nil;
 end;
 
 // Return the status vector for the current thread

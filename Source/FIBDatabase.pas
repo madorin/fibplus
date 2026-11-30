@@ -67,6 +67,8 @@ type
   TFIBLostConnectEvent = procedure(Database: TFIBDatabase; E: EFIBError;
     var Actions: TFIBLostConnectAction; var DoRaise: Boolean) of object;
   TFIBRestoreConnectEvent = procedure(Database: TFIBDatabase) of object;
+  // Sender: the query, transaction, BLOB stream or database whose call succeeded with Warning
+  TFIBWarningEvent = procedure(Sender: TObject; Warning: EFIBServerWarning) of object;
 
   TFIBTransactionAction = (TARollback, TARollbackRetaining, TACommit, TACommitRetaining);
   TFIBEndTransactionEvent = procedure(EndingTR: TFIBTransaction; Action: TFIBTransactionAction; Force: Boolean) of object;
@@ -195,6 +197,7 @@ type
     FAfterEndTransaction: TFIBEndTransactionEvent;
     FCacheSchemaOptions: TFIBCacheSchemaOptions;
     FOnAcceptCacheSchema: TFIBAcceptCacheSchemaEvent;
+    FOnWarning: TFIBWarningEvent;
     procedure SetAliasName(const Value: string);
     procedure SetWaitForRestoreConnect(Value: Cardinal);
     procedure SetCacheSchemaOptions(Value: TFIBCacheSchemaOptions);
@@ -222,6 +225,7 @@ type
     procedure SetSQLStatMaker(const Value: IFIBSQLStatisticsMaker);
 
     function GetBusy: Boolean;
+    procedure NoteActivity;
   protected
     FClientLibrary: IFIBClientLibrary;
     FFIBBases: TList; // TFIBBases attached.
@@ -465,6 +469,8 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function Call(ErrCode: ISC_STATUS; RaiseError: Boolean): ISC_STATUS;
+    // OnWarning with the warnings of the last call of Sender, for internal use
+    procedure CheckWarning(Sender: TObject);
 
     procedure CheckActive(TryReconnect: Boolean = False);
     // Raise error if DB is inactive
@@ -764,6 +770,9 @@ type
     property About: string read GetFIBVersion write SetFIBVersion stored False;
     property OnLogin: TFIBLoginEvent read FBeforeConnect write FBeforeConnect stored False; // obsolete
     property OnAcceptCacheSchema: TFIBAcceptCacheSchemaEvent read FOnAcceptCacheSchema write FOnAcceptCacheSchema;
+    // The warnings of the calls that succeed. Raising here interrupts the component after the server did the
+    // work (a cursor stays open, AutoCommit does not run): collect the warnings and check them afterwards
+    property OnWarning: TFIBWarningEvent read FOnWarning write FOnWarning;
   end;
 
   // TFIBTransaction
@@ -1833,11 +1842,36 @@ function TFIBDatabase.Call(ErrCode: ISC_STATUS; RaiseError: Boolean): ISC_STATUS
 begin
   Reset8087CW;
   Result := ErrCode;
+  NoteActivity;
+  if ErrCode = 0 then
+    CheckWarning(Self)
+  else if RaiseError then
+    IBError(Self, Self);
+end;
+
+procedure TFIBDatabase.NoteActivity;
+begin
   // the idle timer checks this time: restarting it from another thread would leak it
   if Assigned(FTimer) then
     FLastActiveTime := FIBGetTickCount;
-  if RaiseError and (ErrCode > 0) then
-    IBError(Self, Self);
+end;
+
+procedure TFIBDatabase.CheckWarning(Sender: TObject);
+var
+  Warning: EFIBServerWarning;
+begin
+  if not Assigned(FOnWarning) then
+    Exit;
+  Warning := IBWarning(Self, Sender);
+  if Warning = nil then
+    Exit;
+  // the caller that reported a warning consumes it: the enclosing Call does not report it again
+  StatusVectorArray^[2] := isc_arg_end;
+  try
+    FOnWarning(Sender, Warning);
+  finally
+    Warning.Free;
+  end;
 end;
 
 procedure TFIBDatabase.CheckActive(TryReconnect: Boolean = False);
@@ -4973,9 +5007,14 @@ begin
   FCanTimeout := False;
 
   for i := 0 to DatabaseCount - 1 do
-    Databases[i].Call(ErrCode, False); // For reset timer
+    Databases[i].NoteActivity;
 
-  if (Result > 0) and RaiseError then
+  if Result = 0 then
+  begin
+    if DatabaseCount > 0 then
+      Databases[0].CheckWarning(Self);
+  end
+  else if RaiseError then
     IBError(IFIBClientLibrary(Databases[0]), Self);
 end;
 
