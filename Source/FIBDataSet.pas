@@ -12231,7 +12231,7 @@ begin
                     FieldInfo := TableInfoCache.GetFieldInfo(Database,
                       GetRelationTableName(Field), GetRelationFieldName(Field), false);
                     sp := not((FieldInfo <> nil) and (FieldInfo.DefaultValue = '') and FieldInfo.DefaultValueEmptyString and
-                      (not QSelect[Field.FieldName].IsNullable))
+                      (not QSelect[Field.FieldName].ServerNullable))
                   end;
                 if (Buffer = nil) or sp then
                   begin
@@ -14665,7 +14665,7 @@ begin
         end;
 
         if (pfSetRequiredFields in PrepareOptions) then
-          Fields[i].Required := not QSelect[Fields[i].FieldName].IsNullable and
+          Fields[i].Required := not QSelect[Fields[i].FieldName].ServerNullable and
             IsBlank(FieldInfo.DefaultValue) and not FieldInfo.IsTriggered;
       end;
 

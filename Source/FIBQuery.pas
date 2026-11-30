@@ -85,6 +85,7 @@ type
     FServerSQLSubType: Integer;
     FServerSQLLen: Integer;
     FServerSQLScale: Integer;
+    FServerNullable: Boolean;
     FInWhereClause: Boolean;
     FCanForceIsNull: Boolean;
     // the comparison is replaced by IS [NOT] NULL in the prepared text
@@ -140,6 +141,7 @@ type
     function GetServerSQLSubType: Integer;
     function GetServerSQLSize: Integer;
     function GetServerSQLScale: Integer;
+    function GetServerNullable: Boolean;
     function ServerParam: TFIBXSQLVAR;
     // Array Support
 {$IFDEF SUPPORT_ARRAY_FIELD}
@@ -280,6 +282,9 @@ type
     property ServerSQLType: Integer read GetServerSQLType;
     property SQLSubtype: Short read GetSQLSubtype;
     property ServerSQLSubType: Integer read GetServerSQLSubType;
+    // NULL allowed as described by the server at Prepare (False for a NOT NULL column);
+    // IsNullable tells whether the buffer has a null indicator now
+    property ServerNullable: Boolean read GetServerNullable;
     property Value: Variant read GetAsVariant write SetAsVariant;
     property OldValue: Variant read FOldValue;
     property VariantFalse: Variant read FVariantFalse write FVariantFalse;
@@ -793,6 +798,8 @@ begin
   FParent := AParent;
   FVariantFalse := 0;
   FVariantTrue := 1;
+  // until described, nothing is known to be NOT NULL
+  FServerNullable := True;
 end;
 
 destructor TFIBXSQLVAR.Destroy; // override;
@@ -1957,6 +1964,22 @@ begin
     end;
 end;
 
+function TFIBXSQLVAR.GetServerNullable: Boolean;
+var
+  ServerSQLVar: TFIBXSQLVAR;
+begin
+  // a user parameter answers with the server parameter of its occurrence
+  if FParent.FIsParams and (FParent <> FQuery.FSQLParams) then
+  begin
+    ServerSQLVar := nil;
+    if FQuery.Prepared then
+      ServerSQLVar := ServerParam;
+    Result := (ServerSQLVar = nil) or ServerSQLVar.FServerNullable;
+  end
+  else
+    Result := FServerNullable;
+end;
+
 function TFIBXSQLVAR.GetServerSQLSize: Integer;
 var
   ServerSQLVar: TFIBXSQLVAR;
@@ -2034,9 +2057,16 @@ begin
         FreeMem(sqldata);
         sqldata := nil;
       end;
-      if (not IsNullable) then
-        IsNullable := True;
-      sqlind^ := -1;
+      // A parameter can always be sent as null. An output column keeps the
+      // nullability described by the server: a NOT NULL one gets no indicator.
+      if IsParam then
+      begin
+        if not IsNullable then
+          IsNullable := True;
+        sqlind^ := -1;
+      end
+      else if IsNullable then
+        sqlind^ := -1;
     end
     else if IsNullable then
       sqlind^ := 0;
@@ -3312,6 +3342,7 @@ begin
       FXSQLVARs^[i].FServerSQLLen := sqllen;
       FXSQLVARs^[i].FServerSQLScale := sqlscale;
       FXSQLVARs^[i].FServerSQLSubType := SQLSubtype;
+      FXSQLVARs^[i].FServerNullable := SQLType and 1 = 1;
       FXSQLVARs^[i].FInitialized := True;
       if not FIsParams then
       begin
@@ -5631,6 +5662,7 @@ begin
         ParVar.FServerSQLType := 0;
         ParVar.FServerSQLSubType := 0;
         ParVar.FServerSQLLen := 0;
+        ParVar.FServerNullable := True;
       end;
     end;
     if IsUserSQL then
