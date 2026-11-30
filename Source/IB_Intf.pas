@@ -2031,8 +2031,10 @@ end;
 
 procedure TIBClientLibrary.FreeIBLibrary;
 begin
-  // Firebird client must stop its own threads before being unloaded
-  if Assigned(Ffb_shutdown) and LibraryLoaded then
+  // fb_shutdown stops the client for the whole process. A DLL leaves it to the
+  // client, which shuts itself down when it is really unloaded, so that the
+  // attachments of its host keep working
+  if Assigned(Ffb_shutdown) and LibraryLoaded and not IsLibrary then
     Ffb_shutdown(0, fb_shutrsn_app_stopped);
   Ffb_shutdown := nil;
   // FreeLibrary is dlclose on POSIX, as LoadLibrary is dlopen
