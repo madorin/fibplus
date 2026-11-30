@@ -25,6 +25,14 @@
   down when it is really unloaded
   ([#109](https://github.com/madorin/fibplus/issues/109)).
 
+#### Character sets
+
+- A character that the code page of the connection lacks, in a literal or a comment of the SQL
+  text, failed the whole statement with "Cannot transliterate character" since 8.0.0 (for
+  example `'Judecător'` with `lc_ctype=NONE` on a cp1251 or cp1252 client). The statement text is
+  converted again as in 7.9, as the RTL converts a string to `AnsiString`: such a character
+  becomes its closest one or `?`. Parameter and field values still raise, as the server does.
+
 #### Datasets and fields
 
 - `pfSetRequiredFields` set `Required` to `False` on every field, also in 7.9: executing the

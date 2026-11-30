@@ -35,6 +35,10 @@ function DecodeServerText(Buffer: PAnsiChar; Length: Integer): string;
 function EncodeString(const S: string; CodePage: Word): FIBByteString;
 // As EncodeString, but the error names the parameter instead of quoting the value
 function EncodeParam(const Name, Value: string; CodePage: Word): FIBByteString;
+// Statement text: the server takes it as it is, so a character CodePage lacks becomes its
+// closest one or '?' as before FIBPlus 8, instead of failing the statement for a literal or
+// a comment. Values go through EncodeString/EncodeParam, which raise
+function EncodeSQLText(const S: string; CodePage: Word): FIBByteString;
 // Bytes of S in CodePage, without the transliteration check of EncodeString
 function EncodedLength(const S: string; CodePage: Word): Integer;
 function IsCodePageAvailable(CodePage: Word): Boolean;
@@ -183,16 +187,18 @@ begin
 end;
 
 function FromUnicode(CodePage: Word; Source: PWideChar; Length: Integer; Dest: PAnsiChar; DestLength: Integer;
-  UsedDefault: PLongBool): Integer;
+  UsedDefault: PLongBool; BestFit: Boolean = False): Integer;
 var
   Flags: Cardinal;
 begin
-  // UTF-8 and GB18030 accept no flags; no best fit: U+0219 must not become 's'
+  // UTF-8 and GB18030 accept no flags; no best fit for values: U+0219 must not become 's'
   if (CodePage = FIBCodePageUTF8) or (CodePage = GB18030CodePage) then
   begin
     Flags := 0;
     UsedDefault := nil;
   end
+  else if BestFit then
+    Flags := 0
   else
     Flags := WC_NO_BEST_FIT_CHARS;
 {$IFDEF C22}
@@ -250,6 +256,22 @@ function EncodeParam(const Name, Value: string; CodePage: Word): FIBByteString;
 begin
   if not TryEncodeString(Value, CodePage, Result) then
     FIBError(feCantTransliterateParam, [Name, ActualCodePage(CodePage)]);
+end;
+
+function EncodeSQLText(const S: string; CodePage: Word): FIBByteString;
+var
+  L: Integer;
+begin
+  Result := '';
+  if S = '' then
+    Exit;
+  CodePage := ActualCodePage(CodePage);
+  // as the RTL converts a string to AnsiString
+  L := FromUnicode(CodePage, PWideChar(S), Length(S), nil, 0, nil, True);
+  if L = 0 then
+    CodePageError(CodePage);
+  SetLength(Result, L);
+  FromUnicode(CodePage, PWideChar(S), Length(S), PAnsiChar(Result), L, nil, True);
 end;
 
 function EncodedLength(const S: string; CodePage: Word): Integer;

@@ -5677,7 +5677,7 @@ var
   EncodedSQL: AnsiString;
 begin
   EnsureInTransaction;
-  EncodedSQL := EncodeString(SQLText, MainDatabase.Capabilities.CodePage);
+  EncodedSQL := EncodeSQLText(SQLText, MainDatabase.Capabilities.CodePage);
   Call(MainDatabase.ClientLibrary.isc_dsql_execute_immediate(StatusVector,
     @MainDatabase.Handle, @FHandle, 0, PAnsiChar(EncodedSQL), Word(MainDatabase.SQLDialect), nil), True);
 end;

@@ -1527,7 +1527,7 @@ begin
       SetLength(FBatchSQLs, Length(FBatchSQLs) + 1);
       // as TFIBQuery encodes SQL text (InterBase 2007 only: the metadata code page is the same)
       FBatchSQLs[Length(FBatchSQLs) - 1] :=
-        EncodeString(StmtTxt.Text, FQuery.Database.Capabilities.CodePage);
+        EncodeSQLText(StmtTxt.Text, FQuery.Database.Capabilities.CodePage);
     end;
   end;
 end;

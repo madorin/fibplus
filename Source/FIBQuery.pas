@@ -4275,9 +4275,9 @@ begin
     if DisableEncodingSQLText then
       FPreparedSQL := AnsiString(FProcessedSQL)
     else if SQLKind = skDDL then
-      FPreparedSQL := EncodeString(FProcessedSQL, Database.Capabilities.MetadataCodePage)
+      FPreparedSQL := EncodeSQLText(FProcessedSQL, Database.Capabilities.MetadataCodePage)
     else
-      FPreparedSQL := EncodeString(FProcessedSQL, Database.Capabilities.CodePage);
+      FPreparedSQL := EncodeSQLText(FProcessedSQL, Database.Capabilities.CodePage);
   FCodePageApplied := True;
 end;
 
