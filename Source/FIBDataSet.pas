@@ -11988,7 +11988,7 @@ begin
                     vfi := ListTableInfo.GetFieldInfo(Database,
                       GetRelationTableName(Field), GetRelationFieldName(Field), false);
                     sp := not((vfi <> nil) and (vfi.DefaultValue = '') and vfi.DefaultValueEmptyString and
-                      (not QSelect[Field.FieldName].IsNullable))
+                      (not QSelect[Field.FieldName].ServerNullable))
                   end;
                 if (Buffer = nil) or sp then
                   begin

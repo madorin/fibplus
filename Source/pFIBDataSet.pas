@@ -2289,7 +2289,7 @@ begin
         end;
 
         if (pfSetRequiredFields in PrepareOptions) then
-          Fields[i].Required := not QSelect[Fields[i].FieldName].IsNullable and
+          Fields[i].Required := not QSelect[Fields[i].FieldName].ServerNullable and
             IsBlank(vFi.DefaultValue) and not vFi.IsTriggered;
       end;
 

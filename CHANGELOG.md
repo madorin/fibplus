@@ -2,9 +2,23 @@
 
 ## [7.9.3] - Unreleased
 
+### Added
+
+- `TFIBXSQLVAR.ServerNullable` tells whether the server described the column or parameter as
+  nullable, beside `ServerSQLType` and `ServerSQLSubType`. `IsNullable` tells whether the
+  buffer has a null indicator now, which a parameter always gets.
+
 ### Fixed
 
 #### Datasets and fields
+
+- `pfSetRequiredFields` set `Required` to `False` on every field: executing the query made
+  each `NOT NULL` column nullable before the fields were set up, so `IsNullable` was `True`
+  for all the columns after `Open` or `ExecQuery`. `IsNull := True` no longer makes an output
+  column nullable, and `Required` is read from `ServerNullable`. A `NOT NULL` output column
+  keeps no null value, as the server sends none: `IsNull := True` on it after a fetch is
+  ignored, and its value stays until the next fetch
+  ([#108](https://github.com/madorin/fibplus/pull/108)).
 
 - `AsFloat :=` of `TFIBBCDField` and `TpFIBClientBCDField` rounded the binary value of the
   `Double`, so a decimal half that is slightly below it in binary was rounded down:
