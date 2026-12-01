@@ -63,6 +63,13 @@
   and started the reader thread: an access violation in both cases. The monitor now skips the
   counters then, and stays inactive without the shared memory.
 
+#### IDE, editors and packages
+
+- **OK** in the dataset options editor (`Options` and `PrepareOptions` of `TpFIBDataSet`)
+  cleared the options that have no checkbox in it, such as `poUseSelectForLock`,
+  `poRefreshAfterDelete`, `poDontCloseAfterEndTransaction` and `psUseGuidField`. It changes
+  only the options shown in the editor now.
+
 ## [7.9.2] - 2026-11-01
 
 ### Added

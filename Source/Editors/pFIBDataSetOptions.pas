@@ -131,14 +131,15 @@ begin
         MaxOption := GetMaxOption('Options');
         for K := Low(aDataSets) to High(aDataSets) do
         begin
-          Options := 0;
-
+          Options := GetPropValue(aDataSets[K], 'Options', False);
           for Option := 0 to MaxOption do
           begin
             chBox := GetOptionBox(Option, 'Options');
             if Assigned(chBox) then
               if chBox.Checked then
-                Include(TIntegerSet(Options), Option);
+                Include(TIntegerSet(Options), Option)
+              else
+                Exclude(TIntegerSet(Options), Option);
           end;
           SetPropValue(aDataSets[K], 'Options', Options)
         end;
@@ -146,13 +147,15 @@ begin
         MaxOption := GetMaxOption('PrepareOptions');
         for K := Low(aDataSets) to High(aDataSets) do
         begin
-          Options := 0;
+          Options := GetPropValue(aDataSets[K], 'PrepareOptions', False);
           for Option := 0 to MaxOption do
           begin
             chBox := GetOptionBox(Option, 'PrepareOptions');
             if Assigned(chBox) then
               if chBox.Checked then
-                Include(TIntegerSet(Options), Option);
+                Include(TIntegerSet(Options), Option)
+              else
+                Exclude(TIntegerSet(Options), Option);
           end;
           SetPropValue(aDataSets[K], 'PrepareOptions', Options)
         end;
