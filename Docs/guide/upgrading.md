@@ -8,6 +8,7 @@ Find the version you use now, then read every section above it, from the one jus
 
 | Version | Status | Notes |
 |---------|--------|-------|
+| 7.9.3 | 2026-12-01 | `TFIBXSQLVAR.ServerNullable` for the nullability described by the server, and bug fixes. |
 | [7.9.2](#792) | 2026-11-01 | `EFIBError.ErrorArgument` for the string arguments of the status vector, the Delphi XE, XE6 and XE8 packages renamed, and many bug fixes. |
 | [7.9.1](#791) | 2026-10-09 | Text in the code page of each column's character set, *Firebird 4+* statement and idle timeouts and read consistency, *Firebird 5+* parallel workers, an FMX login dialog package, and many bug fixes. |
 | [7.9.0](#790) | 2026-10-01 | First release of the community maintained FIBPlus. Based on the FIBPlus 7 sources of build 632 (2014-02-17). |

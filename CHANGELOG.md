@@ -1,6 +1,6 @@
 # Changelog
 
-## [7.9.3] - Unreleased
+## [7.9.3] - 2026-12-01
 
 ### Added
 
@@ -1338,6 +1338,7 @@ made since the repository was created in November 2016.
   [#81](https://github.com/madorin/fibplus/pull/81)).
 - Compiler warnings and hints ([#15](https://github.com/madorin/fibplus/pull/15)).
 
+[7.9.3]: https://github.com/madorin/fibplus/releases/tag/v7.9.3
 [7.9.2]: https://github.com/madorin/fibplus/releases/tag/v7.9.2
 [7.9.1]: https://github.com/madorin/fibplus/releases/tag/v7.9.1
 [7.9.0]: https://github.com/madorin/fibplus/releases/tag/v7.9.0
