@@ -4,6 +4,10 @@
 
 ### Added
 
+- `TFIBDatabase.AllowParallelTCPAttach` lets separate worker-owned Firebird
+  connections opt into concurrent TCP attaches while retaining serialized setup.
+  Existing, local, and crypt-key connections keep the previous behavior.
+
 - `TFIBDatabase.OnWarning` receives the warnings of the server calls that succeed (for example
   `REVOKE` of a privilege that was never granted), which were ignored so far. `Sender` is the
   query, transaction, BLOB stream or database that made the call, and `Warning` an
