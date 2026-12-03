@@ -2543,6 +2543,14 @@ begin
   FInternalTransaction.Timeout := 0;
 end;
 
+// The metadata caches are keyed by the database name, a new database of that name
+// must not get the tables and procedures of the dropped one
+procedure ClearMetadataCaches(DB: TFIBDatabase);
+begin
+  TableInfoCache.ClearForDataBase(DB);
+  StoredProcInfoCache.ClearSPInfo(DB);
+end;
+
 procedure TFIBDatabase.CreateDatabase;
 var
   tr_handle: TISC_TR_HANDLE;
@@ -2559,6 +2567,7 @@ begin
     EncodeParam('DBParams', DBParams.Text, FIBCodePageSystem);
   Call(FClientLibrary.isc_dsql_execute_immediate(StatusVector, @FHandle,
     @tr_handle, 0, PAnsiChar(Statement), Word(SQLDialect), nil), True);
+  ClearMetadataCaches(Self);
   FConnectionSerial := NextConnectionSerial;
 
   FServerMajorVersion := -1;
@@ -2590,6 +2599,7 @@ begin
     FInternalTransaction.Commit;
   Call(FClientLibrary.isc_drop_database(StatusVector, @FHandle), True);
   FHandle := nil;
+  ClearMetadataCaches(Self);
   FCapabilities.Clear;
 end;
 

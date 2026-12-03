@@ -23,6 +23,10 @@
   as long as the bytes fitted: it was written, and the server could not read it afterwards.
 - `UpdatesPending` was False after `ApplyUpdates` when `OnUpdateRecord` skipped a record, which
   stays pending.
+- A database created again under the name of a dropped one got the table and stored procedure
+  metadata of the dropped one (primary key, parameters of `TFIBStoredProc`): the caches are kept
+  per database name, and `DropDatabase` did not clear them. Each dropped database also left its
+  entries in memory.
 
 ## [8.0.1] - 2026-12-01
 
