@@ -2585,6 +2585,9 @@ procedure TFIBDatabase.DropDatabase;
 begin
   CheckActive;
   LoadLibrary;
+  // metadata lookups leave it active; ending it after the drop fails, there is no database
+  if FInternalTransaction.Active then
+    FInternalTransaction.Commit;
   Call(FClientLibrary.isc_drop_database(StatusVector, @FHandle), True);
   FHandle := nil;
   FCapabilities.Clear;
