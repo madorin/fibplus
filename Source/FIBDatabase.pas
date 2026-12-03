@@ -2591,9 +2591,16 @@ begin
 end;
 
 procedure TFIBDatabase.DropDatabase;
+var
+  i: Integer;
 begin
   CheckActive;
   LoadLibrary;
+  // Like Close: the statements are freed while the attachment is there, a query kept
+  // in FIBCacheQueries would get a handle of the dropped attachment otherwise
+  for i := 0 to FIBBaseCount - 1 do
+    if FFIBBases[i] <> nil then
+      FIBBases[i].FOnDatabaseDisconnecting;
   // metadata lookups leave it active; ending it after the drop fails, there is no database
   if FInternalTransaction.Active then
     FInternalTransaction.Commit;
@@ -2601,6 +2608,9 @@ begin
   FHandle := nil;
   ClearMetadataCaches(Self);
   FCapabilities.Clear;
+  for i := 0 to FIBBaseCount - 1 do
+    if FFIBBases[i] <> nil then
+      FIBBases[i].FOnDatabaseDisconnected;
 end;
 
 // Set up the FDPBBuffer correctly.
