@@ -2,6 +2,16 @@
 
 ## [8.0.2] - Unreleased
 
+### Fixed
+
+#### Schema cache
+
+- A database created again under the name of a dropped one got the table and stored procedure
+  metadata of the dropped one (primary key, parameters of `TFIBStoredProc`), also in 7.9: the
+  caches are kept per database name, and `CreateDatabase` and `DropDatabase` did not clear them.
+  Each dropped database also left its entries in memory
+  ([#118](https://github.com/madorin/fibplus/pull/118)).
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
