@@ -15,6 +15,9 @@
   among them the lowest and the highest: the zero decimal which `StrToBcd` adds did not fit.
 - Freeing a `TFIBDatabase` after `DropDatabase` raised "invalid transaction handle" (SQLSTATE
   08003) when a metadata lookup had left the internal transaction active.
+- `DBParamByDPB` and `ConnectParams` took a parameter whose name only starts the same for the one
+  asked for: `shutdown` read `shutdown_delay`, and setting the password overwrote a
+  `password_enc` line.
 
 ## [8.0.1] - 2026-12-01
 
