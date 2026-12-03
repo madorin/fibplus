@@ -97,6 +97,9 @@ function FBRawToDouble(SQLType, Scale: Integer; Data: Pointer): Double;
 function FBDecimalToRaw(const Value: TFIBDecimal; SQLType, Scale: Integer; Data: Pointer): Boolean;
 // Same as FBDecimalToRaw(BcdToFBDecimal(Value), ...) without strings
 function FBBcdToRaw(const Value: TBcd; SQLType, Scale: Integer; Data: Pointer): Boolean;
+// The value of a parameter as INT128 with Scale; zero decimals are dropped, and Scale raised,
+// when the digits do not fit with them
+function FBBcdToInt128(const Value: TBcd; var Scale: Integer; out Res: TFB_I128): Boolean;
 
 { TBcd }
 
@@ -1508,6 +1511,23 @@ begin
     Result := EncodeDecFloatDigits(PFB_DEC16(Data)^.fb_data, V, FBDec16Digits, 5, 8, 398)
   else
     Result := EncodeDecFloatDigits(PFB_DEC34(Data)^.fb_data, V, FBDec34Digits, 11, 12, 6176);
+end;
+
+function FBBcdToInt128(const Value: TBcd; var Scale: Integer; out Res: TFB_I128): Boolean;
+var
+  V, Trial: TFBDigits;
+begin
+  BcdToDigits(Value, V);
+  repeat
+    Trial := V;
+    Result := DigitsToInt128(Trial, Scale, Res);
+    // StrToBcd pads an odd number of digits with a zero decimal
+    if Result or (Scale >= 0) or (V.Count <= 1) or (V.D[V.Count - 1] <> 0) then
+      Exit;
+    Dec(V.Count);
+    Inc(V.Exponent);
+    Inc(Scale);
+  until False;
 end;
 
 function FBDecimalToRaw(const Value: TFIBDecimal; SQLType, Scale: Integer; Data: Pointer): Boolean;

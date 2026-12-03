@@ -11,6 +11,8 @@
   the rows of the previous master record.
 - A dataset stored a string or binary value which starts with a zero byte (`CHARACTER SET OCTETS`,
   `VARBINARY`) as `NULL`: `EmptyStrToNull` took it for an empty string.
+- `AsBcd` of a parameter rejected some `INT128` values of 39 digits ("Invalid data conversion"),
+  among them the lowest and the highest: the zero decimal which `StrToBcd` adds did not fit.
 
 ## [8.0.1] - 2026-12-01
 
