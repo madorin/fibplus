@@ -12225,6 +12225,18 @@ var
     FillChar(PAnsiChar(Result)[L], Size + 1 - L, 0);
   end;
 
+  // Zero is an ordinary byte of a value whose length is known, as in binary data
+  function IsEmptyString: Boolean;
+  begin
+    if (Field is TFIBStringField) and
+      (TFIBStringField(Field).FInSetAsString or (drsInFieldAsData in FRunState)) then
+      Result := TFIBStringField(Field).FValueLength = 0
+    else if (Field is TFIBWideStringField) and (drsInFieldAsData in FRunState) then
+      Result := TFIBWideStringField(Field).FValueLength = 0
+    else
+      Result := PAnsiChar(Buffer)[0] = #0;
+  end;
+
 begin
   CheckActive;
   Buff := GetActiveBuf;
@@ -12276,7 +12288,7 @@ begin
               begin
                 sp := false;
 
-                if (Buffer <> nil) and (PAnsiChar(Buffer)[0] = #0) and not(drsInCacheRefresh in FRunState) and
+                if (Buffer <> nil) and not(drsInCacheRefresh in FRunState) and IsEmptyString and
                   ((Field is TFIBStringField) and TFIBStringField(Field)
                   .FEmptyStrToNull or (Field is TFIBWideStringField) and
                   TFIBWideStringField(Field).FEmptyStrToNull) then
