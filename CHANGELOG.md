@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Stopping a BLOB write from a progress callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
+  `TFIBDataSet.OnWriteBlobField`) raised an access violation: `isc_cancel_blob` was never
+  loaded from the client library.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
