@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `DropDatabase` kept the statement handles of the attachment, which `Close` frees: a prepared
+  query, among them those FIBPlus caches for itself, failed with "Invalid statement handle" once
+  the database was created and opened again. Datasets are now closed by `DropDatabase`.
 - A database created again under the name of a dropped one got the table and stored procedure
   metadata of the dropped one (primary key, parameters of `TFIBStoredProc`): the caches are kept
   per database name, and `DropDatabase` did not clear them. Each dropped database also left its
