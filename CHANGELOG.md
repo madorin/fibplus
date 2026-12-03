@@ -26,6 +26,13 @@
   `isc_cancel_blob` was never loaded from the client library
   ([#115](https://github.com/madorin/fibplus/pull/115)).
 
+#### Datasets and fields
+
+- A dataset stored a string or binary value that starts with a zero byte (`CHARACTER SET
+  OCTETS`, `VARBINARY`) as `NULL`, also in 7.9: `EmptyStrToNull`, on by default, took it for an
+  empty string. When the length of the value is known (`AsString`, `AsOctetsData`), only a
+  length of 0 is empty now ([#120](https://github.com/madorin/fibplus/pull/120)).
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the table and stored procedure
