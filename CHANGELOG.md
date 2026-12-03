@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- An array element of a multibyte character set took more characters than the column declares,
+  as long as the bytes fitted: it was written, and the server could not read it afterwards.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
