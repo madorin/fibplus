@@ -18,6 +18,7 @@
 - `DBParamByDPB` and `ConnectParams` took a parameter whose name only starts the same for the one
   asked for: `shutdown` read `shutdown_delay`, and setting the password overwrote a
   `password_enc` line.
+- `TFIBDatabase.QueryValueAsStr` lost the characters which the system code page does not have.
 
 ## [8.0.1] - 2026-12-01
 
