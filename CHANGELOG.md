@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `DBParamByDPB` and `ConnectParams` took a parameter whose name only starts the same for the one
+  asked for: `shutdown` read `shutdown_delay`, and setting the password overwrote a
+  `password_enc` line.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
