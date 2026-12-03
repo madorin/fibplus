@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `TFIBDatabase.QueryValueAsStr` lost the characters which the system code page does not have.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
