@@ -14364,6 +14364,9 @@ begin
               end;
             end;
           end;
+          // OnUpdateRecord did not apply the record: it stays pending
+          if UpdateAction in [uaFail, uaAbort, uaSkip] then
+            bRecordsSkipped := True;
 
           while (UpdateAction in [uaApply, uaRetry]) do
           begin
