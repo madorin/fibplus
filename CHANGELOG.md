@@ -21,6 +21,8 @@
 - `TFIBDatabase.QueryValueAsStr` lost the characters which the system code page does not have.
 - An array element of a multibyte character set took more characters than the column declares,
   as long as the bytes fitted: it was written, and the server could not read it afterwards.
+- `UpdatesPending` was False after `ApplyUpdates` when `OnUpdateRecord` skipped a record, which
+  stays pending.
 
 ## [8.0.1] - 2026-12-01
 
