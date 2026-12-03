@@ -7,6 +7,8 @@
 - Stopping a BLOB write from a progress callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
   `TFIBDataSet.OnWriteBlobField`) raised an access violation: `isc_cancel_blob` was never
   loaded from the client library.
+- A master-detail link did not reopen the detail when only a BLOB parameter changed, which left
+  the rows of the previous master record.
 
 ## [8.0.1] - 2026-12-01
 

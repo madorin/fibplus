@@ -636,6 +636,9 @@ type
     FRawDecimalReturned: Boolean;
     FRawDecimalData: TFB_DEC34;
     FTimerForDetail: TFIBTimer;
+    // the BLOB values sent as master parameters, a TMemoryStream per parameter name;
+    // the parameters give them up after the execute
+    FMasterBlobs: TStringList;
     FScrollTimer: TFIBTimer;
     FDisableCOCount: Integer;
     FDisableCalcFieldsCount: Integer;
@@ -934,6 +937,8 @@ type
     procedure SetRecNo(Value: Integer); override;
     function MasterFieldsChanged: Boolean; virtual;
     procedure SetParamsFromMaster;
+    procedure KeepMasterBlob(const ParamName: string; Value: TStream);
+    function MasterBlobChanged(const ParamName: string; Field: TField): Boolean;
     procedure ForceEndWaitMaster;
 
     // Filter works
@@ -4079,6 +4084,7 @@ end;
 
 destructor TFIBCustomDataSet.Destroy;
 begin
+  FreeAndNil(FMasterBlobs);
   FDefaultFormats.Free;
   FUpdates.Free;
   FDeletes.Free;
@@ -11183,6 +11189,51 @@ begin
   end;
 end;
 
+procedure TFIBCustomDataSet.KeepMasterBlob(const ParamName: string; Value: TStream);
+var
+  Index: Integer;
+  Kept: TMemoryStream;
+begin
+  if FMasterBlobs = nil then
+    begin
+      FMasterBlobs := TStringList.Create;
+      FMasterBlobs.OwnsObjects := True;
+    end;
+  Kept := TMemoryStream.Create;
+  Kept.LoadFromStream(Value);
+  Index := FMasterBlobs.IndexOf(ParamName);
+  if Index >= 0 then
+    FMasterBlobs.Delete(Index);
+  FMasterBlobs.AddObject(ParamName, Kept);
+end;
+
+function TFIBCustomDataSet.MasterBlobChanged(const ParamName: string; Field: TField): Boolean;
+var
+  Index: Integer;
+  Sent, Current: TMemoryStream;
+  s: TStream;
+begin
+  Index := -1;
+  if FMasterBlobs <> nil then
+    Index := FMasterBlobs.IndexOf(ParamName);
+  if Index < 0 then
+    Exit(True);
+  Sent := TMemoryStream(FMasterBlobs.Objects[Index]);
+  Current := TMemoryStream.Create;
+  try
+    s := Field.DataSet.CreateBlobStream(Field, bmRead);
+    try
+      Current.LoadFromStream(s);
+    finally
+      s.Free;
+    end;
+    Result := (Current.Size <> Sent.Size) or
+      (Current.Size > 0) and not CompareMem(Current.Memory, Sent.Memory, Current.Size);
+  finally
+    Current.Free;
+  end;
+end;
+
 function TFIBCustomDataSet.MasterFieldsChanged: Boolean;
 var
   pc, i: Integer;
@@ -11217,6 +11268,7 @@ var
               ftGuid: Result := not IsEqualGUIDs(cur_param.AsGuid, TFIBGuidField(cur_field).AsGuid);
               ftLargeint: Result := cur_param.AsInt64 <> TFIBLargeIntField(cur_field).AsLargeInt;
               ftFMTBcd: Result := BcdCompare(cur_param.AsBcd, cur_field.AsBcd) <> 0;
+              ftBlob: Result := not cur_field.IsNull and MasterBlobChanged(cur_param.Name, cur_field);
             end;
       end;
   end;
@@ -11302,6 +11354,7 @@ var
                 try
                   s := cur_field.DataSet.CreateBlobStream(cur_field, bmRead);
                   cur_param.LoadFromStream(s);
+                  KeepMasterBlob(cur_param.Name, s);
                 finally
                   s.Free;
                 end;
