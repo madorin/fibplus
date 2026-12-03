@@ -13,6 +13,12 @@
   of the same database still keeps the statement prepared
   ([#128](https://github.com/madorin/fibplus/pull/128)).
 
+#### Queries and parameters
+
+- `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks, also in
+  7.9 with Delphi 2009 and later: the value went through an `AnsiString`
+  ([#119](https://github.com/madorin/fibplus/pull/119)).
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the table and stored procedure
