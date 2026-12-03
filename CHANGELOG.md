@@ -19,6 +19,8 @@
   asked for: `shutdown` read `shutdown_delay`, and setting the password overwrote a
   `password_enc` line.
 - `TFIBDatabase.QueryValueAsStr` lost the characters which the system code page does not have.
+- An array element of a multibyte character set took more characters than the column declares,
+  as long as the bytes fitted: it was written, and the server could not read it afterwards.
 
 ## [8.0.1] - 2026-12-01
 
