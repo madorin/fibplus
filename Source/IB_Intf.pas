@@ -1723,6 +1723,7 @@ begin
     Fisc_blob_info := GetProcAddr('isc_blob_info');
     Fisc_open_blob2 := GetProcAddr('isc_open_blob2');
     Fisc_close_blob := GetProcAddr('isc_close_blob');
+    Fisc_cancel_blob := GetProcAddr('isc_cancel_blob');
     Fisc_get_segment := GetProcAddr('isc_get_segment');
     Fisc_put_segment := GetProcAddr('isc_put_segment');
     Fisc_create_blob2 := GetProcAddr('isc_create_blob2');

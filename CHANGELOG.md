@@ -21,6 +21,10 @@
 - `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
   `TFIBInputDelimitedFile`, also in 7.9, although the rows were written or read
   ([#129](https://github.com/madorin/fibplus/pull/129)).
+- Setting `Stop` in a BLOB write callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
+  `TFIBDataSet.OnWriteBlobField`) called address 0 and raised an access violation, also in 7.9:
+  `isc_cancel_blob` was never loaded from the client library
+  ([#115](https://github.com/madorin/fibplus/pull/115)).
 
 #### Schema cache
 
