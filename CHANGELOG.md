@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
+  `TFIBInputDelimitedFile`, although the rows were written or read.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
