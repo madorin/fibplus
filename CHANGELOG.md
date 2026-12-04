@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `TFIBOutputDelimitedFile` wrote dates and times in the format of the regional settings, which
+  the server did not always read back: a 12-hour time raised "Invalid time zone region",
+  milliseconds were lost. They are now written as `yyyy-mm-dd hh:nn:ss.zzz`, which changes the
+  contents of the file.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
