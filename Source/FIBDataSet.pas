@@ -13113,10 +13113,11 @@ end;
 
 procedure TFIBCustomDataSet.DoAfterEndUpdateTransaction(EndingTR: TFIBTransaction; Action: TFIBTransactionAction; Force: Boolean);
 begin
+  // the locks of poProtectedEdit end with any commit or rollback
+  if (poProtectedEdit in Options) and not CachedUpdates then
+    CloseProtect;
   if (Action in [TACommit, TACommitRetaining]) then
   begin
-    if (poProtectedEdit in Options) and not CachedUpdates then
-      CloseProtect;
     FHaveUncommitedChanges := False
   end
   else
@@ -14137,9 +14138,20 @@ begin
 end;
 
 procedure TFIBCustomDataSet.CloseProtect;
+var
+  i: Integer;
+  Buff: PFIBRecordData;
 begin
-  if Active then
-    ClearModifiedFlags(1, False)
+  if not Active then
+    Exit;
+  ClearModifiedFlags(1, False);
+  // the TDataSet buffers keep the old status; no row may be read here (Delete with AutoCommit)
+  for i := 0 to BufferCount - 1 do
+  begin
+    Buff := PFIBRecordData(Buffers[i]);
+    if TFIBCachedUpdateStatus(Buff^.rdFlags and 7) = cusModified then
+      Buff^.rdFlags := Byte(cusUnmodified);
+  end;
 end;
 
 procedure TFIBCustomDataSet.CommitUpdatesToCache;

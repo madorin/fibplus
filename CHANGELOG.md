@@ -37,6 +37,11 @@
   `UpdatesPending` from it, which could then stay `True` with nothing to send. The count is now
   taken from the cached rows after each apply, also after a failed one
   ([#117](https://github.com/madorin/fibplus/pull/117)).
+- With `poProtectedEdit` a posted row was not locked again when it was edited after the update
+  transaction had ended, also in 7.9: after a commit while it was still in the buffers of the
+  dataset, such as the current row, and always after a rollback. Another user could edit the
+  row meanwhile. After a rollback the next `Edit` also reads the row again, so it shows the values
+  that are in the database ([#132](https://github.com/madorin/fibplus/pull/132)).
 
 #### Schema cache
 
