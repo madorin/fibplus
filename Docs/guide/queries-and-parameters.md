@@ -276,7 +276,6 @@ end;
 - **Not in a transaction.** `ExecQuery` on a query whose transaction is not started raises an error, unless you set `qoStartTransaction`. See [The transaction](#the-transaction).
 - **Open cursor.** Running `ExecQuery` on an open query closes the cursor first. Close cursors before you end the transaction, see [Transactions](transactions.md).
 - **Missing parameter or column.** `ParamByName` and `FieldByName` raise; `FindParam`, `Params.ByName`, and `FindField` return `nil`.
-- **`BatchOutput` hides errors.** It catches every exception while it runs, closes the query, and returns `False`. Check the result.
 - **Handling failures of one statement.** `TFIBQuery` has the event `OnExecuteError`. Set its `Action` to `daRetry` to run the statement again, `daAbort` to cancel silently, or `daFail` to raise. See [TFIBQuery](../reference/TFIBQuery.md).
 - **Long statements.** To stop a statement that runs too long, use a statement timeout, see [Timeouts](timeouts.md).
 
