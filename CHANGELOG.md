@@ -30,6 +30,10 @@
 - `DropDatabase` kept the statement handles of the attachment, which `Close` frees: a prepared
   query, among them those FIBPlus caches for itself, failed with "Invalid statement handle" once
   the database was created and opened again. Datasets are now closed by `DropDatabase`.
+- `UpdatesPending` was False after `ApplyUpdatesToDatabase`, which keeps the rows pending until
+  `CommitUpdatesToCache`. When `TFIBDatabase.ApplyUpdates` failed in a later dataset, the earlier
+  ones reported no pending updates and `CancelUpdates` did nothing, although their rows were not
+  saved.
 
 ## [8.0.1] - 2026-12-01
 

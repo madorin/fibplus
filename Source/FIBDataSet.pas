@@ -14529,7 +14529,10 @@ begin
           SaveFlagsForRecordsInExecBlock;
         end;
 
-      FUpdatesPending := bRecordsSkipped;
+      // With DontChangeCacheFlags the rows stay pending until CommitUpdatesToCache, which
+      // may never come: another dataset of the same transaction can fail
+      if not DontChangeCacheFlags then
+        FUpdatesPending := bRecordsSkipped;
     except
       UndoFailedRun;
       raise;
