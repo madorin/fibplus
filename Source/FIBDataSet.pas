@@ -13154,10 +13154,11 @@ end;
 
 procedure TFIBCustomDataSet.DoAfterEndUpdateTransaction(EndingTR: TFIBTransaction; Action: TFIBTransactionAction; Force: Boolean);
 begin
+  // the transaction held the locks of poProtectedEdit, however it has ended
+  if (poProtectedEdit in Options) and not CachedUpdates then
+    CloseProtect;
   if (Action in [TACommit, TACommitRetaining]) then
   begin
-    if (poProtectedEdit in Options) and not CachedUpdates then
-      CloseProtect;
     FHaveUncommitedChanges := False
   end
   else
@@ -14180,9 +14181,24 @@ begin
 end;
 
 procedure TFIBCustomDataSet.CloseProtect;
+var
+  i: Integer;
+
+  // The status by which DoBeforeEdit takes the row for locked
+  procedure Unmark(Buff: PFIBRecordData);
+  begin
+    if TFIBCachedUpdateStatus(Buff^.rdFlags and 7) = cusModified then
+      Buff^.rdFlags := Byte(cusUnmodified);
+  end;
+
 begin
-  if Active then
-    ClearModifiedFlags(1, False)
+  if not Active then
+    Exit;
+  ClearModifiedFlags(1, False);
+  // The buffers of TDataSet are copies of the cache and keep the old status. Only the status is
+  // changed: this also runs in the middle of a delete with AutoCommit, where no row may be read
+  for i := 0 to BufferCount - 1 do
+    Unmark(PFIBRecordData(Buffers[i]));
 end;
 
 procedure TFIBCustomDataSet.CommitUpdatesToCache;
