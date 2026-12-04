@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
+  `TFIBInputDelimitedFile`, although the rows were written or read.
 - A parameter set to `NULL` after a number or `AsBoolean`, before the first execution of the
   statement, lost the `NULL`: a `BOOLEAN` column received a value, and a date or time column was
   not skipped when the number was converted.

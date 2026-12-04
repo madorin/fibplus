@@ -1685,6 +1685,7 @@ begin
     st := st + FRowDelimiter;
     WriteValue(st[1], Length(st) * SizeOf(Char));
   end;
+  FState := bsFileReady;
 end;
 
 function TFIBOutputDelimitedFile.WriteColumns: Boolean;
@@ -1912,6 +1913,7 @@ begin
       Inc(curcol)
     end;
   end;
+  FState := bsFileReady;
 end;
 
 // TFIBOutputRawFile
