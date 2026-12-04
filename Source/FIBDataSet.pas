@@ -14799,6 +14799,7 @@ function TFIBCustomDataSet.RecordCountFromSrv: Integer;
 var
   i: Integer;
   s: string;
+  Columns: string;
 begin
   Result := 0;
   if (QSelect.Transaction = nil) or (not QSelect.Transaction.Active) then
@@ -14815,7 +14816,19 @@ begin
         FOnAskRecordCount(TFIBDataSet(Self), s);
       if s = '' then
         if Database.IsFirebirdConnect and (Database.ServerMajorVersion >= 2) then
-          s := 'Select Count(*) from (' + QSelect.ReadySQLText(False) + ')'
+        begin
+          // A derived table needs a distinct name for every column, which SelectSQL need not
+          // give (a SUM, a JOIN with two ID columns), so the columns are named here.
+          // Preparing an open query would close the cursor of the dataset
+          if not QSelect.Open then
+            QSelect.Prepare;
+          Columns := '';
+          for i := 1 to QSelect.FieldCount do
+            Columns := Columns + ',C' + IntToStr(i);
+          if Columns <> '' then
+            Columns := ' as COUNTED_ROWS(' + Copy(Columns, 2, MaxInt) + ')';
+          s := 'Select Count(*) from (' + QSelect.ReadySQLText(False) + ')' + Columns
+        end
         else
           s := CountSelect(QSelect.ReadySQLText(False));
       if (s + #13#10) <> SQL.Text then

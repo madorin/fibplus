@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A dataset with `psAskRecordCount` did not open when `SelectSQL` had a column without a name,
+  such as `SUM(AMOUNT)`, or two columns of the same name, such as the `ID` of two joined tables:
+  the count query refused it. `RecordCountFromSrv` failed in the same way.
 - With `poProtectedEdit` a posted row was not locked again when it was edited after the update
   transaction had ended: after a commit while it was still in the buffers of the dataset, such as
   the current row, and always after a rollback.
