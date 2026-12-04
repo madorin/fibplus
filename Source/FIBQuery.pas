@@ -3191,7 +3191,7 @@ begin
       case sSQLType of
         SQL_BOOLEAN:
           // text is converted by the server, as after Prepare
-          if (uSQLType <> SQL_TEXT) and (uSQLType <> SQL_VARYING) then
+          if (uSQLType <> SQL_TEXT) and (uSQLType <> SQL_VARYING) and not FXSQLVARs^[i].IsNull then
           begin
             B := FXSQLVARs^[i].AsBoolean;
             FXSQLVARs^[i].SetValue(SQL_BOOLEAN, SizeOf(Boolean), tspValue, B);
@@ -3214,7 +3214,8 @@ begin
               end;
             end;
           SQL_DOUBLE, SQL_INT64, SQL_LONG, SQL_FLOAT, SQL_SHORT:
-            if ((sSQLType = SQL_TIMESTAMP) or (sSQLType = SQL_TYPE_DATE) or (sSQLType = SQL_TYPE_TIME)) then
+            if ((sSQLType = SQL_TIMESTAMP) or (sSQLType = SQL_TYPE_DATE) or (sSQLType = SQL_TYPE_TIME)) and
+              not FXSQLVARs^[i].IsNull then
             begin
               FXSQLVARs^[i].SetAsDateTime(FXSQLVARs^[i].Value)
             end;

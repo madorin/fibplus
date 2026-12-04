@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A parameter set to `NULL` after a number or `AsBoolean`, before the first execution of the
+  statement, lost the `NULL`: a `BOOLEAN` column received a value, and a date or time column was
+  not skipped when the number was converted.
 - A dataset with `psAskRecordCount` did not open when `SelectSQL` had a column without a name,
   such as `SUM(AMOUNT)`, or two columns of the same name, such as the `ID` of two joined tables:
   the count query refused it. `RecordCountFromSrv` failed in the same way.
