@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- `TFIBOutputDelimitedFile` wrote dates and times in the format of the regional settings, which
+  the server did not always read back: a 12-hour time raised "Invalid time zone region",
+  milliseconds were lost. They are now written as `yyyy-mm-dd hh:nn:ss.zzz`, which changes the
+  contents of the file.
 - `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
   `TFIBInputDelimitedFile`, although the rows were written or read.
 - A parameter set to `NULL` after a number or `AsBoolean`, before the first execution of the

@@ -224,7 +224,7 @@ The batch methods run one statement for many rows without a dataset.
 
 `BatchInput` works for `INSERT`, `UPDATE`, `DELETE`, and `EXECUTE PROCEDURE` statements; `BatchOutput` works for a `SELECT`. For another statement type, both return `False` and do nothing. Errors while executing, reading or writing are raised. `BatchOutput` also raises an error when the query is already open.
 
-The stream classes are in the unit `FIBMiscellaneous`: `TFIBInputDelimitedFile` and `TFIBOutputDelimitedFile` for delimited text files, `TFIBInputRawFile` and `TFIBOutputRawFile` for the raw format. You can also derive your own class from `TFIBBatchInputStream` or `TFIBBatchOutputStream`. Set `FileName` on the stream before the call. The delimited output separates columns with a tab unless you set `ColDelimiter`. In the sample, `Output` is a `TFIBOutputDelimitedFile` variable and `SourceQuery` holds a closed `SELECT`:
+The stream classes are in the unit `FIBMiscellaneous`: `TFIBInputDelimitedFile` and `TFIBOutputDelimitedFile` for delimited text files, `TFIBInputRawFile` and `TFIBOutputRawFile` for the raw format. You can also derive your own class from `TFIBBatchInputStream` or `TFIBBatchOutputStream`. Set `FileName` on the stream before the call. The delimited output separates columns with a tab unless you set `ColDelimiter`. It writes dates as `yyyy-mm-dd` and times as `hh:nn:ss.zzz`, whatever the regional settings, with the time zone after a value which has one. In the sample, `Output` is a `TFIBOutputDelimitedFile` variable and `SourceQuery` holds a closed `SELECT`:
 
 ```delphi
 Output := TFIBOutputDelimitedFile.Create;
