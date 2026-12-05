@@ -636,6 +636,9 @@ type
     FRawDecimalReturned: Boolean;
     FRawDecimalData: TFB_DEC34;
     FTimerForDetail: TFIBTimer;
+    // the BLOB values sent as master parameters, a TMemoryStream per parameter name;
+    // the parameters give them up after the execute
+    FMasterBlobs: TStringList;
     FScrollTimer: TFIBTimer;
     FDisableCOCount: Integer;
     FDisableCalcFieldsCount: Integer;
@@ -801,6 +804,8 @@ type
     function RefreshAppliedRow(Buff: TRecordBuffer): Boolean;
     procedure InternalRevertRecord(RecordNumber: Integer; WithUnInserted: Boolean);
     function CachedStatus(RecordNumber: Integer): TFIBCachedUpdateStatus;
+    // Counts the rows whose cached status says that they wait
+    procedure CountCachedUpdates;
     function IsVisibleStat(Buffer: TRecordBuffer): Boolean;
     function IsVisible(Buffer: TRecordBuffer): Boolean; virtual;
     procedure SaveOldBuffer(Buffer: TRecordBuffer);
@@ -934,6 +939,8 @@ type
     procedure SetRecNo(Value: Integer); override;
     function MasterFieldsChanged: Boolean; virtual;
     procedure SetParamsFromMaster;
+    procedure KeepMasterBlob(const ParamName: string; Value: TStream);
+    function MasterBlobChanged(const ParamName: string; Field: TField): Boolean;
     procedure ForceEndWaitMaster;
 
     // Filter works
@@ -4079,6 +4086,7 @@ end;
 
 destructor TFIBCustomDataSet.Destroy;
 begin
+  FreeAndNil(FMasterBlobs);
   FDefaultFormats.Free;
   FUpdates.Free;
   FDeletes.Free;
@@ -6011,6 +6019,16 @@ begin
   if FUniDirectional or (FCacheModelOptions.CacheModelKind = cmkLimitedBufferSize) then
     RecordNumber := RecordNumber mod FCacheModelOptions.FBufferChunks;
   Result := TFIBCachedUpdateStatus(PFIBSavedRecordData(FRecordsCache.pRecBuff(RecordNumber + 1))^.rdFlags and 7);
+end;
+
+procedure TFIBCustomDataSet.CountCachedUpdates;
+var
+  i: Integer;
+begin
+  FCountUpdatesPending := 0;
+  for i := 0 to FRecordCount - 1 do
+    if CachedStatus(i) in [cusModified, cusInserted, cusDeleted] then
+      Inc(FCountUpdatesPending);
 end;
 
 (*
@@ -11183,6 +11201,51 @@ begin
   end;
 end;
 
+procedure TFIBCustomDataSet.KeepMasterBlob(const ParamName: string; Value: TStream);
+var
+  Index: Integer;
+  Kept: TMemoryStream;
+begin
+  if FMasterBlobs = nil then
+    begin
+      FMasterBlobs := TStringList.Create;
+      FMasterBlobs.OwnsObjects := True;
+    end;
+  Kept := TMemoryStream.Create;
+  Kept.LoadFromStream(Value);
+  Index := FMasterBlobs.IndexOf(ParamName);
+  if Index >= 0 then
+    FMasterBlobs.Delete(Index);
+  FMasterBlobs.AddObject(ParamName, Kept);
+end;
+
+function TFIBCustomDataSet.MasterBlobChanged(const ParamName: string; Field: TField): Boolean;
+var
+  Index: Integer;
+  Sent, Current: TMemoryStream;
+  s: TStream;
+begin
+  Index := -1;
+  if FMasterBlobs <> nil then
+    Index := FMasterBlobs.IndexOf(ParamName);
+  if Index < 0 then
+    Exit(True);
+  Sent := TMemoryStream(FMasterBlobs.Objects[Index]);
+  Current := TMemoryStream.Create;
+  try
+    s := Field.DataSet.CreateBlobStream(Field, bmRead);
+    try
+      Current.LoadFromStream(s);
+    finally
+      s.Free;
+    end;
+    Result := (Current.Size <> Sent.Size) or
+      (Current.Size > 0) and not CompareMem(Current.Memory, Sent.Memory, Current.Size);
+  finally
+    Current.Free;
+  end;
+end;
+
 function TFIBCustomDataSet.MasterFieldsChanged: Boolean;
 var
   pc, i: Integer;
@@ -11217,6 +11280,7 @@ var
               ftGuid: Result := not IsEqualGUIDs(cur_param.AsGuid, TFIBGuidField(cur_field).AsGuid);
               ftLargeint: Result := cur_param.AsInt64 <> TFIBLargeIntField(cur_field).AsLargeInt;
               ftFMTBcd: Result := BcdCompare(cur_param.AsBcd, cur_field.AsBcd) <> 0;
+              ftBlob: Result := not cur_field.IsNull and MasterBlobChanged(cur_param.Name, cur_field);
             end;
       end;
   end;
@@ -11302,6 +11366,7 @@ var
                 try
                   s := cur_field.DataSet.CreateBlobStream(cur_field, bmRead);
                   cur_param.LoadFromStream(s);
+                  KeepMasterBlob(cur_param.Name, s);
                 finally
                   s.Free;
                 end;
@@ -12172,6 +12237,18 @@ var
     FillChar(PAnsiChar(Result)[L], Size + 1 - L, 0);
   end;
 
+  // Zero is an ordinary byte of a value whose length is known, as in binary data
+  function IsEmptyString: Boolean;
+  begin
+    if (Field is TFIBStringField) and
+      (TFIBStringField(Field).FInSetAsString or (drsInFieldAsData in FRunState)) then
+      Result := TFIBStringField(Field).FValueLength = 0
+    else if (Field is TFIBWideStringField) and (drsInFieldAsData in FRunState) then
+      Result := TFIBWideStringField(Field).FValueLength = 0
+    else
+      Result := PAnsiChar(Buffer)[0] = #0;
+  end;
+
 begin
   CheckActive;
   Buff := GetActiveBuf;
@@ -12223,7 +12300,7 @@ begin
               begin
                 sp := false;
 
-                if (Buffer <> nil) and (PAnsiChar(Buffer)[0] = #0) and not(drsInCacheRefresh in FRunState) and
+                if (Buffer <> nil) and not(drsInCacheRefresh in FRunState) and IsEmptyString and
                   ((Field is TFIBStringField) and TFIBStringField(Field)
                   .FEmptyStrToNull or (Field is TFIBWideStringField) and
                   TFIBWideStringField(Field).FEmptyStrToNull) then
@@ -13089,10 +13166,11 @@ end;
 
 procedure TFIBCustomDataSet.DoAfterEndUpdateTransaction(EndingTR: TFIBTransaction; Action: TFIBTransactionAction; Force: Boolean);
 begin
+  // the transaction held the locks of poProtectedEdit, however it has ended
+  if (poProtectedEdit in Options) and not CachedUpdates then
+    CloseProtect;
   if (Action in [TACommit, TACommitRetaining]) then
   begin
-    if (poProtectedEdit in Options) and not CachedUpdates then
-      CloseProtect;
     FHaveUncommitedChanges := False
   end
   else
@@ -13987,9 +14065,7 @@ begin
         // the stream holds the cached updates that ApplyUpdates writes
         FCountUpdatesPending := 0;
         if FCachedUpdates then
-          for i := 0 to FRecordCount - 1 do
-            if CachedStatus(i) in [cusModified, cusInserted, cusDeleted] then
-              Inc(FCountUpdatesPending);
+          CountCachedUpdates;
         FUpdatesPending := FCountUpdatesPending > 0;
       end;
       First;
@@ -14115,9 +14191,24 @@ begin
 end;
 
 procedure TFIBCustomDataSet.CloseProtect;
+var
+  i: Integer;
+
+  // The status by which DoBeforeEdit takes the row for locked
+  procedure Unmark(Buff: PFIBRecordData);
+  begin
+    if TFIBCachedUpdateStatus(Buff^.rdFlags and 7) = cusModified then
+      Buff^.rdFlags := Byte(cusUnmodified);
+  end;
+
 begin
-  if Active then
-    ClearModifiedFlags(1, False)
+  if not Active then
+    Exit;
+  ClearModifiedFlags(1, False);
+  // The buffers of TDataSet are copies of the cache and keep the old status. Only the status is
+  // changed: this also runs in the middle of a delete with AutoCommit, where no row may be read
+  for i := 0 to BufferCount - 1 do
+    Unmark(PFIBRecordData(Buffers[i]));
 end;
 
 procedure TFIBCustomDataSet.CommitUpdatesToCache;
@@ -14364,6 +14455,9 @@ begin
               end;
             end;
           end;
+          // OnUpdateRecord did not apply the record: it stays pending
+          if UpdateAction in [uaFail, uaAbort, uaSkip] then
+            bRecordsSkipped := True;
 
           while (UpdateAction in [uaApply, uaRetry]) do
           begin
@@ -14461,11 +14555,17 @@ begin
           SaveFlagsForRecordsInExecBlock;
         end;
 
-      FUpdatesPending := bRecordsSkipped;
+      // With DontChangeCacheFlags the rows stay pending until CommitUpdatesToCache, which
+      // may never come: another dataset of the same transaction can fail
+      if not DontChangeCacheFlags then
+        FUpdatesPending := bRecordsSkipped;
     except
       UndoFailedRun;
+      CountCachedUpdates;
       raise;
     end;
+    // the applied rows no longer wait
+    CountCachedUpdates;
     // Skipped records stay cached, the applied ones are committed
     if FAutoCommit then
       AutoCommitUpdateTransaction
@@ -14712,6 +14812,7 @@ function TFIBCustomDataSet.RecordCountFromSrv: Integer;
 var
   i: Integer;
   s: string;
+  Columns: string;
 begin
   Result := 0;
   if (QSelect.Transaction = nil) or (not QSelect.Transaction.Active) then
@@ -14728,7 +14829,19 @@ begin
         FOnAskRecordCount(TFIBDataSet(Self), s);
       if s = '' then
         if Database.IsFirebirdConnect and (Database.ServerMajorVersion >= 2) then
-          s := 'Select Count(*) from (' + QSelect.ReadySQLText(False) + ')'
+        begin
+          // A derived table needs a distinct name for every column, which SelectSQL need not
+          // give (a SUM, a JOIN with two ID columns), so the columns are named here.
+          // Preparing an open query would close the cursor of the dataset
+          if not QSelect.Open then
+            QSelect.Prepare;
+          Columns := '';
+          for i := 1 to QSelect.FieldCount do
+            Columns := Columns + ',C' + IntToStr(i);
+          if Columns <> '' then
+            Columns := ' as COUNTED_ROWS(' + Copy(Columns, 2, MaxInt) + ')';
+          s := 'Select Count(*) from (' + QSelect.ReadySQLText(False) + ')' + Columns
+        end
         else
           s := CountSelect(QSelect.ReadySQLText(False));
       if (s + #13#10) <> SQL.Text then

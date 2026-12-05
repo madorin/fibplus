@@ -1685,6 +1685,32 @@ begin
     st := st + FRowDelimiter;
     WriteValue(st[1], Length(st) * SizeOf(Char));
   end;
+  FState := bsFileReady;
+end;
+
+// Dates and times in the form the server reads back, whatever the regional settings
+function DelimitedText(Column: TFIBXSQLVAR): string;
+const
+  DateText = 'yyyy"-"mm"-"dd';
+  TimeText = 'hh":"nn":"ss"."zzz';
+begin
+  if Column.IsNull then
+    Result := ''
+  else
+    case Column.SQLType of
+      SQL_TYPE_DATE:
+        Result := FormatDateTime(DateText, Column.AsDateTime);
+      SQL_TYPE_TIME:
+        Result := FormatDateTime(TimeText, Column.AsTime);
+      SQL_TIMESTAMP:
+        Result := FormatDateTime(DateText + ' ' + TimeText, Column.AsDateTime);
+      SQL_TIME_TZ, SQL_TIME_TZ_EX:
+        Result := FormatDateTime(TimeText, Column.AsDateTime) + ' ' + Column.AsTimeZoneName;
+      SQL_TIMESTAMP_TZ, SQL_TIMESTAMP_TZ_EX:
+        Result := FormatDateTime(DateText + ' ' + TimeText, Column.AsDateTime) + ' ' + Column.AsTimeZoneName;
+    else
+      Result := Column.AsString;
+    end;
 end;
 
 function TFIBOutputDelimitedFile.WriteColumns: Boolean;
@@ -1714,7 +1740,7 @@ begin
         System.Move(FColDelimiter[1], st[CL + 1], LenCDel * SizeOf(Char));
         Inc(CL, LenCDel)
       end;
-      val := StripString(Columns[i].AsString, FColDelimiter);
+      val := StripString(DelimitedText(Columns[i]), FColDelimiter);
       val := StripString(val, FRowDelimiter);
       if Length(val) > 0 then
       begin
@@ -1912,6 +1938,7 @@ begin
       Inc(curcol)
     end;
   end;
+  FState := bsFileReady;
 end;
 
 // TFIBOutputRawFile

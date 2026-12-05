@@ -2543,6 +2543,14 @@ begin
   FInternalTransaction.Timeout := 0;
 end;
 
+// The metadata caches are keyed by the database name, a new database of that name
+// must not get the tables and procedures of the dropped one
+procedure ClearMetadataCaches(DB: TFIBDatabase);
+begin
+  TableInfoCache.ClearForDataBase(DB);
+  StoredProcInfoCache.ClearSPInfo(DB);
+end;
+
 procedure TFIBDatabase.CreateDatabase;
 var
   tr_handle: TISC_TR_HANDLE;
@@ -2559,6 +2567,7 @@ begin
     EncodeParam('DBParams', DBParams.Text, FIBCodePageSystem);
   Call(FClientLibrary.isc_dsql_execute_immediate(StatusVector, @FHandle,
     @tr_handle, 0, PAnsiChar(Statement), Word(SQLDialect), nil), True);
+  ClearMetadataCaches(Self);
   FConnectionSerial := NextConnectionSerial;
 
   FServerMajorVersion := -1;
@@ -2582,12 +2591,26 @@ begin
 end;
 
 procedure TFIBDatabase.DropDatabase;
+var
+  i: Integer;
 begin
   CheckActive;
   LoadLibrary;
+  // Like Close: the statements are freed while the attachment is there, a query kept
+  // in FIBCacheQueries would get a handle of the dropped attachment otherwise
+  for i := 0 to FIBBaseCount - 1 do
+    if FFIBBases[i] <> nil then
+      FIBBases[i].FOnDatabaseDisconnecting;
+  // metadata lookups leave it active; ending it after the drop fails, there is no database
+  if FInternalTransaction.Active then
+    FInternalTransaction.Commit;
   Call(FClientLibrary.isc_drop_database(StatusVector, @FHandle), True);
   FHandle := nil;
+  ClearMetadataCaches(Self);
   FCapabilities.Clear;
+  for i := 0 to FIBBaseCount - 1 do
+    if FFIBBases[i] <> nil then
+      FIBBases[i].FOnDatabaseDisconnected;
 end;
 
 // Set up the FDPBBuffer correctly.
@@ -2732,20 +2755,34 @@ begin
       end;
 end;
 
+// Line of the parameter st; both names count with or without isc_dpb_
 function TFIBDatabase.IndexOfDBConst(const st: string): Integer;
+
+  function ParamName(const S: string): string;
+  var
+    EqualsIdx: Integer;
+  begin
+    Result := S;
+    EqualsIdx := PosCh('=', Result);
+    if EqualsIdx > 0 then
+      Result := FastCopy(Result, 1, EqualsIdx - 1);
+    Result := Trim(Result);
+    if SameText(FastCopy(Result, 1, Length(DPBPrefix)), DPBPrefix) then
+      Result := FastCopy(Result, Length(DPBPrefix) + 1, Length(Result));
+  end;
+
 var
-  i, pos_of_str: Integer;
+  i: Integer;
+  Name: string;
 begin
   Result := -1;
+  Name := ParamName(st);
   for i := 0 to DBParams.Count - 1 do
-    begin
-      pos_of_str := PosCI(st, DBParams[i]);
-      if (pos_of_str = 1) or (pos_of_str = Length(DPBPrefix) + 1) then
-        begin
-          Result := i;
-          Break;
-        end;
-    end;
+    if SameText(ParamName(DBParams[i]), Name) then
+      begin
+        Result := i;
+        Break;
+      end;
 end;
 
 (*
@@ -4532,7 +4569,7 @@ begin
   if VarIsNull(v) then
     Result := ''
   else
-    Result := VarAsType(v, varString)
+    Result := VarAsType(v, varUString)
 end;
 
 function TFIBDatabase.QueryValueAsStr(const aSQL: string; FieldNo: Integer; ParamValues: array of Variant): string;
@@ -4543,7 +4580,7 @@ begin
   if VarIsNull(v) then
     Result := ''
   else
-    Result := VarAsType(v, varString)
+    Result := VarAsType(v, varUString)
 end;
 
 function TFIBDatabase.InternalQueryValue(const aSQL: string; FieldNo: Integer;

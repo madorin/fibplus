@@ -48,6 +48,8 @@ type
     // of string elements, as fields get it; -1 (InterBase): not in the SDL
     FElementCharSetID: Integer;
     FElementCodePage: Word;
+    // declared characters of string elements, FElementLength is in bytes
+    FElementCharLength: Integer;
     FBounds: TFIBArrayBounds;
     // SDL up to the bounds: element type and names, the same for every slice
     FSDLHeader: AnsiString;
@@ -66,6 +68,7 @@ type
     function ReadElement(P: PAnsiChar): Variant;
     procedure WriteElement(const Value: Variant; P: PAnsiChar);
     procedure ConversionError(const Value: Variant);
+    procedure CheckCharCount(const Text: string);
     function ReadSlice(ID: PISC_QUAD; const SDL: AnsiString; Buffer: PAnsiChar;
       BufferSize: Integer; DBHandle: PISC_DB_HANDLE;
       TRHandle: PISC_TR_HANDLE): Integer;
@@ -234,6 +237,7 @@ begin
       CharacterLength := FElementLength
     else
       CharacterLength := Query.Fields[3].AsInteger;
+    FElementCharLength := CharacterLength;
     ColumnCharSetID := Query.Fields[4].AsInteger;
     SetLength(FBounds, 0);
     while not Query.Eof do
@@ -618,6 +622,27 @@ begin
   end;
 end;
 
+// A multibyte charset has room in the bytes of an element for more characters than the column
+// takes; the server stores them and can't read the element afterwards
+procedure TFIBArray.CheckCharCount(const Text: string);
+var
+  i, Last, Count: Integer;
+begin
+  // NONE and OCTETS count bytes, InterBase does not tell the charset
+  if (FElementCharSetID <= 0) or (FElementCharSetID = OCTETS_CHARSET_ID) then
+    Exit;
+  Last := Length(Text);
+  while (Last > 0) and (Text[Last] = ' ') do
+    Dec(Last);
+  Count := 0;
+  for i := 1 to Last do
+    // a surrogate pair is one character
+    if (Ord(Text[i]) < $DC00) or (Ord(Text[i]) > $DFFF) then
+      Inc(Count);
+  if Count > FElementCharLength then
+    FIBError(feArrayStringTooManyChars, [FTableName, FFieldName, Text, FElementCharLength]);
+end;
+
 procedure TFIBArray.WriteElement(const Value: Variant; P: PAnsiChar);
 var
   L: Integer;
@@ -638,6 +663,7 @@ begin
   case FElementType of
     blr_text, blr_varying:
       begin
+        CheckCharCount(VarToStr(Value));
         S := EncodeString(VarToStr(Value), FElementCodePage);
         // blanks beyond the length are dropped, as the server does
         if Length(S) > FElementLength then

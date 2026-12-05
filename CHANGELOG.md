@@ -1,5 +1,58 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `ApplyUpdates` did not lower `CountUpdatesPending` for the rows it applied, so the count grew
+  with every apply. `RevertRecord` and `Undelete` take `UpdatesPending` from it, which could
+  then stay `True` with nothing to send.
+- `TFIBOutputDelimitedFile` wrote dates and times in the format of the regional settings, which
+  the server did not always read back: a 12-hour time raised "Invalid time zone region",
+  milliseconds were lost. They are now written as `yyyy-mm-dd hh:nn:ss.zzz`, which changes the
+  contents of the file.
+- `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
+  `TFIBInputDelimitedFile`, although the rows were written or read.
+- A parameter set to `NULL` after a number or `AsBoolean`, before the first execution of the
+  statement, lost the `NULL`: a `BOOLEAN` column received a value, and a date or time column was
+  not skipped when the number was converted.
+- A dataset with `psAskRecordCount` did not open when `SelectSQL` had a column without a name,
+  such as `SUM(AMOUNT)`, or two columns of the same name, such as the `ID` of two joined tables:
+  the count query refused it. `RecordCountFromSrv` failed in the same way.
+- With `poProtectedEdit` a posted row was not locked again when it was edited after the update
+  transaction had ended: after a commit while it was still in the buffers of the dataset, such as
+  the current row, and always after a rollback.
+- Stopping a BLOB write from a progress callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
+  `TFIBDataSet.OnWriteBlobField`) raised an access violation: `isc_cancel_blob` was never
+  loaded from the client library.
+- A master-detail link did not reopen the detail when only a BLOB parameter changed, which left
+  the rows of the previous master record.
+- A dataset stored a string or binary value which starts with a zero byte (`CHARACTER SET OCTETS`,
+  `VARBINARY`) as `NULL`: `EmptyStrToNull` took it for an empty string.
+- `AsBcd` of a parameter rejected some `INT128` values of 39 digits ("Invalid data conversion"),
+  among them the lowest and the highest: the zero decimal which `StrToBcd` adds did not fit.
+- Freeing a `TFIBDatabase` after `DropDatabase` raised "invalid transaction handle" (SQLSTATE
+  08003) when a metadata lookup had left the internal transaction active.
+- `DBParamByDPB` and `ConnectParams` took a parameter whose name only starts the same for the one
+  asked for: `shutdown` read `shutdown_delay`, and setting the password overwrote a
+  `password_enc` line.
+- `TFIBDatabase.QueryValueAsStr` lost the characters which the system code page does not have.
+- An array element of a multibyte character set took more characters than the column declares,
+  as long as the bytes fitted: it was written, and the server could not read it afterwards.
+- `UpdatesPending` was False after `ApplyUpdates` when `OnUpdateRecord` skipped a record, which
+  stays pending.
+- A database created again under the name of a dropped one got the table and stored procedure
+  metadata of the dropped one (primary key, parameters of `TFIBStoredProc`): the caches are kept
+  per database name, and `DropDatabase` did not clear them. Each dropped database also left its
+  entries in memory.
+- `DropDatabase` kept the statement handles of the attachment, which `Close` frees: a prepared
+  query, among them those FIBPlus caches for itself, failed with "Invalid statement handle" once
+  the database was created and opened again. Datasets are now closed by `DropDatabase`.
+- `UpdatesPending` was False after `ApplyUpdatesToDatabase`, which keeps the rows pending until
+  `CommitUpdatesToCache`. When `TFIBDatabase.ApplyUpdates` failed in a later dataset, the earlier
+  ones reported no pending updates and `CancelUpdates` did nothing, although their rows were not
+  saved.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added

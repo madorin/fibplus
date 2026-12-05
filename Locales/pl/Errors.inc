@@ -124,5 +124,6 @@
     'Plik blobów %s, parametr %s: %s',
     '%s: dane wsadowe mają zestaw znaków %s, połączenie zestaw znaków %s',
     'Wartość %s zawiera znak, którego nie ma strona kodowa %d',
-    '%s: wersja formatu %d nie jest obsługiwana, maksymalna to %d'
+    '%s: wersja formatu %d nie jest obsługiwana, maksymalna to %d',
+    'Array %s.%s: ciąg "%s" przekracza dozwoloną liczbę znaków (%d)'
   );

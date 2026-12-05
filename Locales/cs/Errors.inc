@@ -124,5 +124,6 @@
     'Soubor blobů %s, parametr %s: %s',
     '%s: dávková data mají znakovou sadu %s, připojení má znakovou sadu %s',
     'Hodnota %s obsahuje znak, který kódová stránka %d nemá',
-    '%s: verze formátu %d není podporována, maximum je %d'
+    '%s: verze formátu %d není podporována, maximum je %d',
+    'Array %s.%s: řetězec "%s" je delší než povolený počet znaků (%d)'
   );
