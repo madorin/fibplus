@@ -804,6 +804,8 @@ type
     function RefreshAppliedRow(Buff: TRecordBuffer): Boolean;
     procedure InternalRevertRecord(RecordNumber: Integer; WithUnInserted: Boolean);
     function CachedStatus(RecordNumber: Integer): TFIBCachedUpdateStatus;
+    // Counts the rows whose cached status says that they wait
+    procedure CountCachedUpdates;
     function IsVisibleStat(Buffer: TRecordBuffer): Boolean;
     function IsVisible(Buffer: TRecordBuffer): Boolean; virtual;
     procedure SaveOldBuffer(Buffer: TRecordBuffer);
@@ -6017,6 +6019,16 @@ begin
   if FUniDirectional or (FCacheModelOptions.CacheModelKind = cmkLimitedBufferSize) then
     RecordNumber := RecordNumber mod FCacheModelOptions.FBufferChunks;
   Result := TFIBCachedUpdateStatus(PFIBSavedRecordData(FRecordsCache.pRecBuff(RecordNumber + 1))^.rdFlags and 7);
+end;
+
+procedure TFIBCustomDataSet.CountCachedUpdates;
+var
+  i: Integer;
+begin
+  FCountUpdatesPending := 0;
+  for i := 0 to FRecordCount - 1 do
+    if CachedStatus(i) in [cusModified, cusInserted, cusDeleted] then
+      Inc(FCountUpdatesPending);
 end;
 
 (*
@@ -14053,9 +14065,7 @@ begin
         // the stream holds the cached updates that ApplyUpdates writes
         FCountUpdatesPending := 0;
         if FCachedUpdates then
-          for i := 0 to FRecordCount - 1 do
-            if CachedStatus(i) in [cusModified, cusInserted, cusDeleted] then
-              Inc(FCountUpdatesPending);
+          CountCachedUpdates;
         FUpdatesPending := FCountUpdatesPending > 0;
       end;
       First;
@@ -14551,8 +14561,11 @@ begin
         FUpdatesPending := bRecordsSkipped;
     except
       UndoFailedRun;
+      CountCachedUpdates;
       raise;
     end;
+    // the applied rows no longer wait
+    CountCachedUpdates;
     // Skipped records stay cached, the applied ones are committed
     if FAutoCommit then
       AutoCommitUpdateTransaction

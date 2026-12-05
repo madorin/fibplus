@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `ApplyUpdates` did not lower `CountUpdatesPending` for the rows it applied, so the count grew
+  with every apply. `RevertRecord` and `Undelete` take `UpdatesPending` from it, which could
+  then stay `True` with nothing to send.
 - `TFIBOutputDelimitedFile` wrote dates and times in the format of the regional settings, which
   the server did not always read back: a 12-hour time raised "Invalid time zone region",
   milliseconds were lost. They are now written as `yyyy-mm-dd hh:nn:ss.zzz`, which changes the
