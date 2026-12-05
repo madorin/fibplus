@@ -4,6 +4,15 @@
 
 ### Fixed
 
+#### Connection and transactions
+
+- A prepared query or dataset that was given a transaction of another database moved there with
+  its statement still prepared on the old connection, also in 7.9, and failed with "invalid
+  transaction handle" (SQLSTATE 08003); the statement was freed later through the new
+  connection. It is now closed and prepared again, as when `Database` is changed. A transaction
+  of the same database still keeps the statement prepared
+  ([#128](https://github.com/madorin/fibplus/pull/128)).
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the table and stored procedure
