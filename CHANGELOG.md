@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `UpdatesPending` was False after `ApplyUpdatesToDatabase`, which keeps the rows pending until
+  `CommitUpdatesToCache`. When `TFIBDatabase.ApplyUpdates` failed in a later dataset, the earlier
+  ones reported no pending updates and `CancelUpdates` did nothing, although their rows were not
+  saved.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added

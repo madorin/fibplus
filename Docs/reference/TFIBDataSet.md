@@ -321,7 +321,7 @@ In both samples `DataSet` is a `TFIBDataSet`, `Database` a `TFIBDatabase`, and `
 2. When the action is `uaApply` or `uaRetry`, run the statements for the row, but only when `CanEdit`, `CanInsert`, or `CanDelete` allows it. Without `UseExecuteBlock` these are the update objects and the dataset statement, see [Update objects](#update-objects). With `UseExecuteBlock` the row is added to an `EXECUTE BLOCK` batch instead, see below. Then the action becomes `uaApplied`, and `AfterUpdateRecord` is called with `Resume` set to `True`. When the handler sets `Resume` to `False`, `ApplyUpdates` ends with a silent `EAbort`; the remaining rows are not sent, and a batch that was not sent yet is dropped.
 3. When `EFIBError` is raised in step 1 or 2, call `OnUpdateError` with `UpdateAction` set to `uaFail`. Other exceptions are not passed to the event.
 
-At the end of a normal run, `UpdatesPending` is `True` only when `OnUpdateError` chose `uaSkip` for some row. With `AutoCommit`, the update transaction is committed at the end, also when rows were skipped, and before an exception is raised (the rows applied before it are marked applied). The client fields are recalculated.
+At the end of a normal run of `ApplyUpdates`, `UpdatesPending` is `True` only when `OnUpdateError` or `OnUpdateRecord` skipped some row. With `AutoCommit`, the update transaction is committed at the end, also when rows were skipped, and before an exception is raised (the rows applied before it are marked applied). The client fields are recalculated.
 
 A row that runs more than one statement (update objects, `OnUpdateRecord`, or a delete with `poRefreshAfterDelete`, without `UseExecuteBlock`) runs under a savepoint when the server is *Firebird 2+* and `UpdateTransaction.MainDatabase` is the database of the dataset. When the row fails, its statements are rolled back to the savepoint before `OnUpdateError` is called, and the row keeps its cached status, so `uaRetry` runs it from the start and an error leaves nothing of it to commit. Without the savepoint, the `AutoCommit` commit is skipped when such a row fails. When `ApplyUpdates` ends with an exception or `EAbort`, `UpdatesPending` stays `True`.
 
@@ -332,7 +332,7 @@ Cached status after the statements ran, without `UseExecuteBlock`:
 - An inserted or modified row becomes unmodified.
 - A deleted row becomes `cusDeletedApplied`, except when `poRefreshAfterDelete` is set and `RefreshSQL` still returns the row (it keeps `cusDeleted`), and when `DeleteSQL` is `No Action` (the row keeps `cusDeleted` and the delete update objects do not run).
 
-`ApplyUpdatesToDatabase` leaves the statuses as they were. Under the conditions of the savepoint above, it runs all its rows under one savepoint: when a row fails, everything it applied is rolled back, so the database matches the statuses. A `Post` or `Delete` with `CachedUpdates` and `AutoCommit` calls `ApplyUpdatesToDatabase`, commits once, and then marks the rows applied.
+`ApplyUpdatesToDatabase` leaves the statuses as they were, so `UpdatesPending` stays `True` until `CommitUpdatesToCache`. Under the conditions of the savepoint above, it runs all its rows under one savepoint: when a row fails, everything it applied is rolled back, so the database matches the statuses. A `Post` or `Delete` with `CachedUpdates` and `AutoCommit` calls `ApplyUpdatesToDatabase`, commits once, and then marks the rows applied.
 
 | Action | Returned by `OnUpdateRecord` | Chosen in `OnUpdateError` |
 |--------|------------------------------|---------------------------|
