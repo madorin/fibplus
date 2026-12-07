@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A dataset stored a string or binary value which starts with a zero byte (`CHARACTER SET OCTETS`,
+  `VARBINARY`) as `NULL`: `EmptyStrToNull` took it for an empty string.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
