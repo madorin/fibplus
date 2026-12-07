@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `AsBcd` of a parameter rejected some `INT128` values of 39 digits ("Invalid data conversion"),
+  among them the lowest and the highest: the zero decimal which `StrToBcd` adds did not fit.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
