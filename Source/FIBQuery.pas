@@ -6049,6 +6049,10 @@ end;
 
 procedure TFIBQuery.SetTransaction(Value: TFIBTransaction);
 begin
+  // a transaction of another database moves the query there: the statement stays behind
+  if (Value <> nil) and (Value <> FBase.Transaction) and (Value.DatabaseCount > 0) and
+    (Value.FindDatabase(FBase.Database) = -1) then
+    SetDatabase(Value.MainDatabase);
   FBase.Transaction := Value;
 end;
 

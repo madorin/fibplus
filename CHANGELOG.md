@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A prepared query or dataset which was given a transaction of another database moved there
+  with its statement still prepared on the old connection, and failed with "invalid transaction
+  handle" (SQLSTATE 08003). It is now closed and prepared again, as when `Database` is changed.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
