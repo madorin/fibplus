@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A master-detail link did not reopen the detail when only a BLOB parameter changed, which left
+  the rows of the previous master record.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
