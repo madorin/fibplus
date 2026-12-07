@@ -2732,20 +2732,34 @@ begin
       end;
 end;
 
+// Line of the parameter st; both names count with or without isc_dpb_
 function TFIBDatabase.IndexOfDBConst(const st: string): Integer;
+
+  function ParamName(const S: string): string;
+  var
+    EqualsIdx: Integer;
+  begin
+    Result := S;
+    EqualsIdx := PosCh('=', Result);
+    if EqualsIdx > 0 then
+      Result := FastCopy(Result, 1, EqualsIdx - 1);
+    Result := Trim(Result);
+    if SameText(FastCopy(Result, 1, Length(DPBPrefix)), DPBPrefix) then
+      Result := FastCopy(Result, Length(DPBPrefix) + 1, Length(Result));
+  end;
+
 var
-  i, pos_of_str: Integer;
+  i: Integer;
+  Name: string;
 begin
   Result := -1;
+  Name := ParamName(st);
   for i := 0 to DBParams.Count - 1 do
-    begin
-      pos_of_str := PosCI(st, DBParams[i]);
-      if (pos_of_str = 1) or (pos_of_str = Length(DPBPrefix) + 1) then
-        begin
-          Result := i;
-          Break;
-        end;
-    end;
+    if SameText(ParamName(DBParams[i]), Name) then
+      begin
+        Result := i;
+        Break;
+      end;
 end;
 
 (*
