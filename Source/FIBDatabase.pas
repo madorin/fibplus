@@ -2543,6 +2543,14 @@ begin
   FInternalTransaction.Timeout := 0;
 end;
 
+// The metadata caches are keyed by the database name, a new database of that name
+// must not get the tables and procedures of the dropped one
+procedure ClearMetadataCaches(DB: TFIBDatabase);
+begin
+  TableInfoCache.ClearForDataBase(DB);
+  StoredProcInfoCache.ClearSPInfo(DB);
+end;
+
 procedure TFIBDatabase.CreateDatabase;
 var
   tr_handle: TISC_TR_HANDLE;
@@ -2559,6 +2567,7 @@ begin
     EncodeParam('DBParams', DBParams.Text, FIBCodePageSystem);
   Call(FClientLibrary.isc_dsql_execute_immediate(StatusVector, @FHandle,
     @tr_handle, 0, PAnsiChar(Statement), Word(SQLDialect), nil), True);
+  ClearMetadataCaches(Self);
   FConnectionSerial := NextConnectionSerial;
 
   FServerMajorVersion := -1;
@@ -2582,12 +2591,26 @@ begin
 end;
 
 procedure TFIBDatabase.DropDatabase;
+var
+  i: Integer;
 begin
   CheckActive;
   LoadLibrary;
+  // Like Close: the statements are freed while the attachment is there, a query kept
+  // in FIBCacheQueries would get a handle of the dropped attachment otherwise
+  for i := 0 to FIBBaseCount - 1 do
+    if FFIBBases[i] <> nil then
+      FIBBases[i].FOnDatabaseDisconnecting;
+  // metadata lookups leave it active; ending it after the drop fails, there is no database
+  if FInternalTransaction.Active then
+    FInternalTransaction.Commit;
   Call(FClientLibrary.isc_drop_database(StatusVector, @FHandle), True);
   FHandle := nil;
+  ClearMetadataCaches(Self);
   FCapabilities.Clear;
+  for i := 0 to FIBBaseCount - 1 do
+    if FFIBBases[i] <> nil then
+      FIBBases[i].FOnDatabaseDisconnected;
 end;
 
 // Set up the FDPBBuffer correctly.
