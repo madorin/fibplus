@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Freeing a `TFIBDatabase` after `DropDatabase` raised "invalid transaction handle" (SQLSTATE
+  08003) when a metadata lookup had left the internal transaction active.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
