@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `ApplyUpdates` did not lower `CountUpdatesPending` for the rows it applied, so the count grew
+  with every apply. `RevertRecord` and `Undelete` take `UpdatesPending` from it, which could
+  then stay `True` with nothing to send.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
