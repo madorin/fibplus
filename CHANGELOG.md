@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `UpdatesPending` was False after `ApplyUpdates` when `OnUpdateRecord` skipped a record, which
+  stays pending.
+
 ## [8.0.1] - 2026-12-01
 
 ### Added
