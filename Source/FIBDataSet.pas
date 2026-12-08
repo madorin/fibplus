@@ -4256,7 +4256,13 @@ begin
     case FCacheModelOptions.FCacheModelKind of
       cmkStandard:
         if BookmarkSize = SizeOf(TFIBBookmark) then
-          Result := FRecordsCache.BookmarkValid(PFIBBookMark(BookMark)^.bRecordNumber)
+        begin
+          // 2026-12-08: Ertan
+          // A saved bookmark can outlive the record cache during dataset close.
+          if FRecordsCache = nil then
+            Exit(False);
+          Result := FRecordsCache.BookmarkValid(PFIBBookMark(BookMark)^.bRecordNumber);
+        end
         else
           Result := True;
       else
