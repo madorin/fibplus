@@ -636,6 +636,7 @@ type
     FRawDecimalReturned: Boolean;
     FRawDecimalData: TFB_DEC34;
     FTimerForDetail: TFIBTimer;
+    FMasterBlobs: TStringList; // BLOBs sent as master parameters, a TMemoryStream per parameter name
     FScrollTimer: TFIBTimer;
     FDisableCOCount: Integer;
     FDisableCalcFieldsCount: Integer;
@@ -687,6 +688,8 @@ type
     FKeyFieldsForBookMark: TStrings;
     FSortFields: Variant;
     function CanHaveLimitedCache: Boolean;
+    function MasterBlobChanged(const ParamName: string; Field: TField): Boolean;
+    procedure SetMasterBlobParam(Param: TFIBXSQLVAR; Field: TField);
 
     procedure SetCacheModelOptions(aCacheModelOptions: TFIBCacheModelOptions);
     procedure SetAutoUpdateOptions(Value: TFIBAutoUpdateOptions);
@@ -4081,6 +4084,7 @@ end;
 
 destructor TFIBCustomDataSet.Destroy;
 begin
+  FreeAndNil(FMasterBlobs);
   FDefaultFormats.Free;
   FUpdates.Free;
   FDeletes.Free;
@@ -10429,6 +10433,8 @@ begin
     DestroyFields;
   FFieldDescrList.Clear;
   FCachedActive := false;
+  // Open sends the master BLOBs again
+  FreeAndNil(FMasterBlobs);
 end;
 
 procedure TFIBCustomDataSet.InternalDelete;
@@ -11194,6 +11200,62 @@ begin
   end;
 end;
 
+function TFIBCustomDataSet.MasterBlobChanged(const ParamName: string; Field: TField): Boolean;
+var
+  Index: Integer;
+  Sent, Current: TMemoryStream;
+  s: TStream;
+begin
+  Index := -1;
+  if FMasterBlobs <> nil then
+    Index := FMasterBlobs.IndexOf(ParamName);
+  if Index < 0 then
+    Exit(True);
+  Sent := TMemoryStream(FMasterBlobs.Objects[Index]);
+  Current := nil;
+  s := Field.DataSet.CreateBlobStream(Field, bmRead);
+  try
+    // the size is known without reading the BLOB
+    Result := s.Size <> Sent.Size;
+    if not Result and (Sent.Size > 0) then
+      begin
+        Current := TMemoryStream.Create;
+        Current.LoadFromStream(s);
+        Result := not CompareMem(Current.Memory, Sent.Memory, Sent.Size);
+      end;
+  finally
+    Current.Free;
+    s.Free;
+  end;
+end;
+
+procedure TFIBCustomDataSet.SetMasterBlobParam(Param: TFIBXSQLVAR; Field: TField);
+var
+  Index: Integer;
+  Sent: TMemoryStream;
+  s: TStream;
+begin
+  Sent := TMemoryStream.Create;
+  try
+    s := Field.DataSet.CreateBlobStream(Field, bmRead);
+    try
+      Sent.LoadFromStream(s);
+    finally
+      s.Free;
+    end;
+    Param.LoadFromStream(Sent);
+  except
+    Sent.Free;
+    raise;
+  end;
+  if FMasterBlobs = nil then
+    FMasterBlobs := TStringList.Create(True);
+  Index := FMasterBlobs.IndexOf(Param.Name);
+  if Index >= 0 then
+    FMasterBlobs.Delete(Index);
+  FMasterBlobs.AddObject(Param.Name, Sent);
+end;
+
 function TFIBCustomDataSet.MasterFieldsChanged: Boolean;
 var
   pc, i: Integer;
@@ -11228,6 +11290,8 @@ var
               ftGuid: Result := not IsEqualGUIDs(cur_param.AsGuid, TFIBGuidField(cur_field).AsGuid);
               ftLargeint: Result := cur_param.AsInt64 <> TFIBLargeIntField(cur_field).AsLargeInt;
               ftFMTBcd: Result := BcdCompare(cur_param.AsBcd, cur_field.AsBcd) <> 0;
+              // the parameter frees its value after the execute, the copy sent is compared
+              ftBlob: Result := not cur_field.IsNull and MasterBlobChanged(cur_param.Name, cur_field);
             end;
       end;
   end;
@@ -11278,7 +11342,6 @@ var
   pc, i: Integer;
   cur_param: TFIBXSQLVAR;
   cur_field: TField;
-  s: TStream;
   FieldInfo: PFIBFieldDescr;
   ZoneData: Pointer;
 
@@ -11307,16 +11370,7 @@ var
             ftGuid: cur_param.AsGuid := TFIBGuidField(cur_field).AsGuid;
             ftLargeint: cur_param.AsInt64 := TFIBLargeIntField(cur_field).AsLargeInt;
             ftFMTBcd: cur_param.AsBcd := cur_field.AsBcd;
-            ftBlob:
-              begin
-                s := nil;
-                try
-                  s := cur_field.DataSet.CreateBlobStream(cur_field, bmRead);
-                  cur_param.LoadFromStream(s);
-                finally
-                  s.Free;
-                end;
-              end;
+            ftBlob: SetMasterBlobParam(cur_param, cur_field);
             else
               FIBError(feNotSupported, [CmpFullName(Self)]);
           end;
