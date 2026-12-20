@@ -8,10 +8,25 @@ Find the version you use now, then read every section above it, from the one jus
 
 | Version | Status | Notes |
 |---------|--------|-------|
+| [8.0.2](#802) | Unreleased | Bug fixes. |
 | 8.0.1 | 2026-12-01 | `TFIBDatabase.OnWarning` for the warnings of successful server calls, `TFIBXSQLVAR.ServerNullable` for the nullability described by the server, and bug fixes. |
 | [8.0.0](#800) | 2026-11-01 | Delphi 2009 or later. Classes and units renamed from `TpFIB...` and `pFIB...` to `TFIB...` and `FIB...` (the old names stay as deprecated aliases), many other types, interfaces and routines renamed with the `FIB` prefix (the old type names stay as deprecated aliases), the `TpFIB...` components merged into the `TFIB...` ones, packages renamed, `TRParams` filled by `TPBMode`, translated error messages, and many bug fixes. |
 | [7.9.1](#791) | 2026-10-09 | Text in the code page of each column's character set, *Firebird 4+* statement and idle timeouts and read consistency, *Firebird 5+* parallel workers, an FMX login dialog package, and many bug fixes. |
 | [7.9.0](#790) | 2026-10-01 | First release of the community maintained FIBPlus. Based on the FIBPlus 7 sources of build 632 (2014-02-17). |
+
+## 8.0.2
+
+### Changed behavior
+
+#### Stop in a BLOB progress callback
+
+Setting `Stop` to `True` in a BLOB progress callback (`OnReadBlobField`, `OnWriteBlobField`, `TFIBXSQLVAR.LoadFromFile(FileName, Callback)`, `FileToBlob`, `BlobToFile`) cancels the transfer and ends the operation with a silent `EAbort`, as `Abort` does:
+
+- A stopped read returned the part read so far, padded to the full size, as if it were the whole value; a later `Post` could write it back. Now no part is kept, and the next access reads the BLOB again.
+- `BlobToFile` returned normally and left the part written so far in the file. Now it deletes the file, also when the transfer fails.
+- A stopped write raised an access violation (`isc_cancel_blob` was not loaded). Now the new BLOB is discarded, the parameter or the row keeps its value, and `Post` can be called again.
+
+Code that sets `Stop` and expects the call to return normally: catch `EAbort` there, or test the reason it stopped after the call. In a VCL or FMX application an `EAbort` that reaches the event loop shows nothing.
 
 ## 8.0.0
 

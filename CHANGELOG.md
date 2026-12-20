@@ -2,6 +2,21 @@
 
 ## [8.0.2] - Unreleased
 
+### Changed
+
+- `Stop` in a BLOB progress callback (`OnReadBlobField`, `OnWriteBlobField`,
+  `TFIBXSQLVAR.LoadFromFile(FileName, Callback)`, `FileToBlob`, `BlobToFile`) cancels the
+  transfer and ends the operation with a silent `EAbort`, as `AfterFetchRecord` does with
+  `StopFetching`. A stopped read returned the part read so far as the whole value, padded to its
+  size, and a later `Post` could write it back; it keeps nothing now, and the next access reads
+  the BLOB again. A stopped write discards the new BLOB: the parameter keeps its value, and the
+  row stays in edit with its old BLOB, so `Post` can be called again (it raised "Invalid BLOB
+  handle", or left the ID of the cancelled BLOB in the parameter for the next `ExecQuery`).
+  `BlobToFile` deletes the incomplete file, also after an error. A write that fails restores the
+  value of a filtered BLOB and cancels the new BLOB. `LoadFromFile` and `FileToBlob` no longer
+  call the callback a second time after the last segment. See
+  [Upgrading](Docs/guide/upgrading.md#802).
+
 ### Fixed
 
 #### Connection and transactions

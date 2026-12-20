@@ -38,7 +38,7 @@ Query.ExecQuery;
 `LoadFromFile` has two overloads.
 
 - `LoadFromFile(FileName)` reads the whole file into memory and works like `LoadFromStream`: the BLOB is created when the statement runs.
-- `LoadFromFile(FileName, Callback)` creates the BLOB on the server at once, in the transaction of the query, and sets the parameter to its ID. The file is read in chunks. `Callback` is a `TFIBBlobProgressEvent` that gets the progress and can stop the transfer.
+- `LoadFromFile(FileName, Callback)` creates the BLOB on the server at once, in the transaction of the query, and sets the parameter to its ID. The file is read in chunks. `Callback` is a `TFIBBlobProgressEvent` that gets the progress after each segment and can stop the transfer: with `Stop` set to `True` the new BLOB is discarded, the parameter keeps its value, and `LoadFromFile` ends with a silent `EAbort`.
 
 ```delphi
 Query.ParamByName('BODY').LoadFromFile('D:\Data\report.pdf');
@@ -113,7 +113,7 @@ A memo field returns and accepts text through `AsString`, `AsWideString`, and `A
 
 ### Progress and cancel
 
-`OnReadBlobField` and `OnWriteBlobField` report `BlobSize` and `Progress` during a BLOB transfer. Set `Stop` to `True` to cancel.
+`OnReadBlobField` and `OnWriteBlobField` report `BlobSize` and `Progress` during a BLOB transfer. Set `Stop` to `True` to cancel; the operation then ends with a silent `EAbort`, as `Abort` does. A stopped read keeps no part of the value: the next access reads the BLOB again. A stopped write discards the new BLOB and stops the `Post` before the row is sent; the row stays in edit, so `Post` can be called again, and `Cancel` brings back the old value. The global `FileToBlob` and `BlobToFile` of the unit `FIBMiscellaneous` stop in the same way; `BlobToFile` deletes the incomplete file.
 
 ### Computed BLOB fields
 

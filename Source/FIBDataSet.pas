@@ -12902,11 +12902,13 @@ var
   DataSet: TFIBCustomDataSet;
   NeedTransaction, NeedConnection: Boolean;
 begin
-  FModified := Mode = bmWrite;
   FField := AField;
   FFieldStream := AFieldStream;
   if not Assigned(FFieldStream) then
+  begin
+    FModified := Mode = bmWrite;
     Exit;
+  end;
   if AField.DataSet is TFIBCustomDataSet then
     DataSet := TFIBCustomDataSet(AField.DataSet)
   else
@@ -12928,13 +12930,18 @@ begin
         if NeedTransaction then
           Transaction.StartTransaction;
       end;
-  FFieldStream.DoSeek(0, soFromBeginning, DoCallBack);
-  if Mode = bmWrite then
-    FFieldStream.Truncate;
-  if NeedTransaction then
-    DataSet.Transaction.Commit;
-  if NeedConnection and (DataSet.Database.TimeOut = 0) then
-    DataSet.Database.Close;
+  // a read stopped in OnReadBlobField raises EAbort: end what was opened here
+  try
+    FFieldStream.DoSeek(0, soFromBeginning, DoCallBack);
+    if Mode = bmWrite then
+      FFieldStream.Truncate;
+  finally
+    if NeedTransaction then
+      DataSet.Transaction.Commit;
+    if NeedConnection and (DataSet.Database.TimeOut = 0) then
+      DataSet.Database.Close;
+  end;
+  FModified := Mode = bmWrite;
 end;
 
 destructor TFIBDSFieldStream.Destroy;

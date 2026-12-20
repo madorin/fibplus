@@ -719,7 +719,7 @@ Events of `TDataSet` (`BeforeOpen`, `AfterPost`, `OnNewRecord`, and so on) are p
 | `OnFieldChange` | A field value changed. |
 | `OnFillClientBlob` | Fills a BLOB field that has `IsClientField` set. |
 | `OnGetRecordError` | A database error while reading a row. Set `Action` to `daFail` (default, raises) or `daAbort`. |
-| `OnReadBlobField` / `OnWriteBlobField` | Progress of a BLOB read or write. Set `Stop` to cancel. |
+| `OnReadBlobField` / `OnWriteBlobField` | Progress of a BLOB read or write. Set `Stop` to cancel: the read or the `Post` ends with a silent `EAbort`, no partial value is kept, and the row stays in edit. See [Progress and cancel](../guide/blobs-and-arrays.md#progress-and-cancel). |
 
 ### Dataset behavior and containers
 
