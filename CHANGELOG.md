@@ -40,6 +40,11 @@
   `TFIBDataSet.OnWriteBlobField`) called address 0 and raised an access violation, also in 7.9:
   `isc_cancel_blob` was never loaded from the client library
   ([#115](https://github.com/madorin/fibplus/pull/115)).
+- `IFIBClientLibrary.isc_blob_lookup_desc`, `isc_blob_set_desc`, `isc_add_user`,
+  `isc_delete_user` and `isc_modify_user` called address 0, also in 7.9: they were never loaded.
+  They are loaded now when the client library has them, and raise `EFIBAPICallException`
+  otherwise, as `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are
+  loaded now too.
 
 #### Datasets and fields
 
