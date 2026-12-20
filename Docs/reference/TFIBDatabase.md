@@ -337,7 +337,7 @@ Write-ahead log values (`LogFile`, `CurLogFileName`, `CurLogPartitionOffset`, `N
 | `CheckInactive` | Raise if the database is connected. |
 | `CheckDatabaseName` | Raise if `DBName` is empty. |
 | `FindTransaction(TR)` | Index of `TR` in `Transactions`, or `-1`. |
-| `IndexOfDBConst(Name)` | Index of the first `DBParams` entry that starts with the name, with or without the `isc_dpb_` prefix; `-1` when there is none. |
+| `IndexOfDBConst(Name)` | Index of the `DBParams` entry with this name (the part before `=`), with or without the `isc_dpb_` prefix and in any case; `-1` when there is none. |
 | `ReadParamsFromAlias` | Read the alias into the properties. Returns `False` when the alias or its `Database Name` value does not exist. Virtual. Called when `AliasName` is set. |
 | `SaveAlias` | Write the connection parameters to the alias. The procedure `WriteDBParamsToAlias(Database)` of the unit does the same. |
 
