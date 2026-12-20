@@ -6,6 +6,11 @@
 
 #### Connection and transactions
 
+- A prepared query or dataset that was given a transaction of another database moved there with
+  its statement still prepared on the old connection and failed with "invalid transaction
+  handle"; the statement was freed later through the new connection. It is now closed and
+  prepared again, as when `Database` is changed. A transaction of the same database still keeps
+  the statement prepared ([#128](https://github.com/madorin/fibplus/pull/128)).
 - `DropDatabase` only dropped the database: the transactions, among them the internal one,
   stayed active and the queries prepared with handles of the dropped attachment. `Free` of the
   `TFIBDatabase` raised "invalid transaction handle", and on a database created again with the
