@@ -554,10 +554,11 @@ end;
 
 procedure TpFIBDataSet.DoAfterEndUpdateTransaction(EndingTR: TFIBTransaction; Action: TTransactionAction; Force: boolean);
 begin
+  // the locks of poProtectedEdit end with any commit or rollback
+  if (poProtectedEdit in Options) and not CachedUpdates then
+    CloseProtect;
   if (Action in [TACommit, TACommitRetaining]) then
   begin
-    if (poProtectedEdit in Options) and not CachedUpdates then
-      CloseProtect;
     FHaveUncommitedChanges := False
   end
   else
@@ -1730,9 +1731,20 @@ begin
 end;
 
 procedure TpFIBDataSet.CloseProtect;
+var
+  i: Integer;
+  Buff: PRecordData;
 begin
-  if Active then
-    ClearModifFlags(1, False)
+  if not Active then
+    Exit;
+  ClearModifFlags(1, False);
+  // the TDataSet buffers keep the old status; no row may be read here (Delete with AutoCommit)
+  for i := 0 to BufferCount - 1 do
+  begin
+    Buff := PRecordData(Buffers[i]);
+    if TCachedUpdateStatus(Buff^.rdFlags and 7) = cusModified then
+      Buff^.rdFlags := Byte(cusUnmodified);
+  end;
 end;
 
 procedure TpFIBDataSet.CommitUpdToCach;
