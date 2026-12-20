@@ -51,6 +51,13 @@
 - `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
   `TFIBInputDelimitedFile`, also in 7.9, although the rows were written or read
   ([#129](https://github.com/madorin/fibplus/pull/129)).
+- `TFIBOutputDelimitedFile` wrote dates and times in the regional format, also in 7.9, without
+  milliseconds, so `BatchInput` with `TFIBInputDelimitedFile` failed on a 12 hour time and read
+  `dd/mm/yyyy` as `mm/dd/yyyy`. It writes
+  `yyyy-mm-dd` and `hh:nn:ss.zzz` now, with the time zone after a value that has one; the
+  virtual `ColumnText` gives the text of a column
+  ([#124](https://github.com/madorin/fibplus/pull/124)). See
+  [Upgrading](Docs/guide/upgrading.md#dates-and-times-in-delimited-batch-files).
 - Setting `Stop` in a BLOB write callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
   `TFIBDataSet.OnWriteBlobField`) called address 0 and raised an access violation, also in 7.9:
   `isc_cancel_blob` was never loaded from the client library

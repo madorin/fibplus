@@ -1173,9 +1173,9 @@ var
 begin
   sSQLType := ServerSQLType;
   if (sSQLType = SQL_TIME_TZ) or (sSQLType = SQL_TIME_TZ_EX) or ((sSQLType = 0) and (Trunc(aValue) = 0)) then
-    S := FormatDateTime('hh":"nn":"ss"."zzz', aValue)
+    S := FormatDateTime(FBTimeFormat, aValue)
   else
-    S := FormatDateTime('yyyy"-"mm"-"dd" "hh":"nn":"ss"."zzz', aValue);
+    S := FormatDateTime(FBDateFormat + ' ' + FBTimeFormat, aValue);
   // The server resolves the local time in the given time zone
   AsString := S + ' ' + aTimeZone;
 end;

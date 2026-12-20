@@ -40,6 +40,12 @@ Code that handles `BeforeDisconnect` or `AfterDisconnect` and must not run for a
 
 Code that tests `UpdatesPending` between `ApplyUpdatesToDatabase` and `CommitUpdatesToCache`: it is `True` there now. The state after `CommitUpdatesToCache` does not change.
 
+#### Dates and times in delimited batch files
+
+`TFIBOutputDelimitedFile` writes `DATE` as `yyyy-mm-dd`, `TIME` as `hh:nn:ss.zzz` and `TIMESTAMP` as both, followed by the time zone for the types `WITH TIME ZONE` (in `UTC` when the client does not know the region). Before, it wrote them in the regional format of `AsString`, without milliseconds, and the server could not read some of them back (a 12 hour time, a month name) or read them wrong (`dd/mm/yyyy` as `mm/dd/yyyy`). `TFIBInputDelimitedFile` reads the files of both formats as before, and older versions read the new files.
+
+Code that reads the file with another tool or expects the regional format: parse the new format, or derive from `TFIBOutputDelimitedFile` and override `ColumnText`.
+
 ## 8.0.0
 
 ### Build

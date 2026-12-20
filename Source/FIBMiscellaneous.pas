@@ -228,6 +228,8 @@ type
     st: string;
     val: string;
     procedure CloseFile;
+    // Text of a column; dates and times in the form the server reads back, not the regional one
+    function ColumnText(Column: TFIBXSQLVAR): string; virtual;
   public
     procedure ReadyStream; override;
     function WriteColumns: Boolean; override;
@@ -295,7 +297,7 @@ type
 implementation
 
 uses
-  StrUtil, FIBDataSet, IBBlobFilter, FIBConsts, FIBCharSets
+  StrUtil, FIBDataSet, IBBlobFilter, FIBConsts, FIBCharSets, FIBTypes
 {$IFDEF MACOS}
     , Posix.Unistd
 {$ENDIF}
@@ -1719,6 +1721,35 @@ begin
   FState := bsFileReady;
 end;
 
+function TFIBOutputDelimitedFile.ColumnText(Column: TFIBXSQLVAR): string;
+
+  function ZoneText(const Time: TDateTime; const Format: string): string;
+  var
+    Zone: string;
+  begin
+    Zone := Column.AsTimeZoneName;
+    // a region the client does not know: the instant in UTC
+    if Zone = '' then
+      Result := FormatDateTime(Format, Column.AsUTCDateTime) + ' UTC'
+    else
+      Result := FormatDateTime(Format, Time) + ' ' + Zone;
+  end;
+
+begin
+  if Column.IsNull then
+    Result := ''
+  else
+    case Column.SQLType of
+      SQL_TYPE_DATE: Result := FormatDateTime(FBDateFormat, Column.AsDateTime);
+      SQL_TYPE_TIME: Result := FormatDateTime(FBTimeFormat, Column.AsTime);
+      SQL_TIMESTAMP: Result := FormatDateTime(FBDateFormat + ' ' + FBTimeFormat, Column.AsDateTime);
+      SQL_TIME_TZ, SQL_TIME_TZ_EX: Result := ZoneText(Column.AsTime, FBTimeFormat);
+      SQL_TIMESTAMP_TZ, SQL_TIMESTAMP_TZ_EX: Result := ZoneText(Column.AsDateTime, FBDateFormat + ' ' + FBTimeFormat);
+    else
+      Result := Column.AsString;
+    end;
+end;
+
 function TFIBOutputDelimitedFile.WriteColumns: Boolean;
 var
   i: Integer;
@@ -1746,7 +1777,7 @@ begin
         System.Move(FColDelimiter[1], st[CL + 1], LenCDel * SizeOf(Char));
         Inc(CL, LenCDel)
       end;
-      val := StripString(Columns[i].AsString, FColDelimiter);
+      val := StripString(ColumnText(Columns[i]), FColDelimiter);
       val := StripString(val, FRowDelimiter);
       if Length(val) > 0 then
       begin
