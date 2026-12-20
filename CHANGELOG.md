@@ -64,6 +64,11 @@
   `Prepare` received `FALSE`, also in 7.9: the value was converted to the type of the parameter
   without looking at `NULL`. A `NULL` parameter is no longer converted
   ([#116](https://github.com/madorin/fibplus/pull/116)).
+- `AsBcd` of a parameter raised "Invalid data conversion" for a value of 39 digits, such as the
+  limits of `INT128`, also in 7.9, and sent a value of 19 digits, such as `High(Int64)`, as
+  `INT128`, which Firebird 3 and earlier do not know: `StrToBcd` pads an odd number of digits with
+  a zero decimal, so the value had one digit too many. Zero decimals are dropped now when the
+  digits do not fit with them ([#114](https://github.com/madorin/fibplus/pull/114)).
 
 #### Datasets and fields
 

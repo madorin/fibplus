@@ -2921,7 +2921,7 @@ begin
     else
     begin
       // Does not fit BIGINT, send as INT128 (Firebird 4+)
-      if not FBBcdToRaw(Value, SQL_INT128, NewScale, @Int128) then
+      if not BcdToInt128Scaled(Value, Int128, NewScale) then
         FIBError(feInvalidDataConversion, [nil]);
       SetValue(SQL_INT128, SizeOf(TFB_I128), tspValue, Int128);
     end;
