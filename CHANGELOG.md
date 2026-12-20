@@ -55,6 +55,10 @@
   They are loaded now when the client library has them, and raise `EFIBAPICallException`
   otherwise, as `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are
   loaded now too.
+- A `BOOLEAN` parameter set to `NULL` (`IsNull`, `Clear`) after a value given before the first
+  `Prepare` received `FALSE`, also in 7.9: the value was converted to the type of the parameter
+  without looking at `NULL`. A `NULL` parameter is no longer converted
+  ([#116](https://github.com/madorin/fibplus/pull/116)).
 
 #### Datasets and fields
 

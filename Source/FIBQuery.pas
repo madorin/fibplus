@@ -3181,48 +3181,44 @@ var
   uSQLType: Integer;
   B: Boolean;
 begin
-  // For values which sets before preparing
+  // For values which sets before preparing; a NULL is sent as it is
   for i := 0 to FCount - 1 do
     if FXSQLVARs^[i].FIsDeferredSetting then
     begin
-      sSQLType := FXSQLVARs^[i].ServerSQLType;
-      uSQLType := FXSQLVARs^[i].SQLType;
+      if not FXSQLVARs^[i].IsNull then
+      begin
+        sSQLType := FXSQLVARs^[i].ServerSQLType;
+        uSQLType := FXSQLVARs^[i].SQLType;
 
-      case sSQLType of
-        SQL_BOOLEAN:
-          // text is converted by the server, as after Prepare
-          if (uSQLType <> SQL_TEXT) and (uSQLType <> SQL_VARYING) then
-          begin
-            B := FXSQLVARs^[i].AsBoolean;
-            FXSQLVARs^[i].SetValue(SQL_BOOLEAN, SizeOf(Boolean), tspValue, B);
-          end;
-        SQL_DEC16, SQL_DEC34:
-          if (uSQLType = SQL_DOUBLE) and not FXSQLVARs^[i].IsNull then
-            FXSQLVARs^[i].SetAsDouble
-              (PDouble(FXSQLVARs^[i].FXSQLVAR^.sqldata)^);
-        SQL_TIME_TZ, SQL_TIME_TZ_EX:
-          if (uSQLType = SQL_TIMESTAMP) and not FXSQLVARs^[i].IsNull then
-            FXSQLVARs^[i].SetAsTime(FXSQLVARs^[i].AsDateTime);
-      else
-        case uSQLType of
-          SQL_TEXT, SQL_VARYING:
+        case sSQLType of
+          SQL_BOOLEAN:
+            // text is converted by the server, as after Prepare
+            if (uSQLType <> SQL_TEXT) and (uSQLType <> SQL_VARYING) then
             begin
-              if not FXSQLVARs^[i].IsNull then
+              B := FXSQLVARs^[i].AsBoolean;
+              FXSQLVARs^[i].SetValue(SQL_BOOLEAN, SizeOf(Boolean), tspValue, B);
+            end;
+          SQL_DEC16, SQL_DEC34:
+            if uSQLType = SQL_DOUBLE then
+              FXSQLVARs^[i].SetAsDouble(PDouble(FXSQLVARs^[i].FXSQLVAR^.sqldata)^);
+          SQL_TIME_TZ, SQL_TIME_TZ_EX:
+            if uSQLType = SQL_TIMESTAMP then
+              FXSQLVARs^[i].SetAsTime(FXSQLVARs^[i].AsDateTime);
+        else
+          case uSQLType of
+            SQL_TEXT, SQL_VARYING:
               begin
                 S := FXSQLVARs^[i].GetAsAnsiString;
                 FXSQLVARs^[i].InternalSetAsString(@S, False, True);
               end;
-            end;
-          SQL_DOUBLE, SQL_INT64, SQL_LONG, SQL_FLOAT, SQL_SHORT:
-            if ((sSQLType = SQL_TIMESTAMP) or (sSQLType = SQL_TYPE_DATE) or (sSQLType = SQL_TYPE_TIME)) then
-            begin
-              FXSQLVARs^[i].SetAsDateTime(FXSQLVARs^[i].Value)
-            end;
-          SQL_BLOB:
-            // text set as a string, not bytes loaded from a stream
-            if (FXSQLVARs^[i].ServerSQLSubType = 1) and not FXSQLVARs^[i].IsNull and
-              (Length(FXSQLVARs^[i].FWideTempValue) > 0) then
-              FXSQLVARs^[i].InternalSetAsString(@FXSQLVARs^[i].FWideTempValue, True, True);
+            SQL_DOUBLE, SQL_INT64, SQL_LONG, SQL_FLOAT, SQL_SHORT:
+              if (sSQLType = SQL_TIMESTAMP) or (sSQLType = SQL_TYPE_DATE) or (sSQLType = SQL_TYPE_TIME) then
+                FXSQLVARs^[i].SetAsDateTime(FXSQLVARs^[i].Value);
+            SQL_BLOB:
+              // text set as a string, not bytes loaded from a stream
+              if (FXSQLVARs^[i].ServerSQLSubType = 1) and (Length(FXSQLVARs^[i].FWideTempValue) > 0) then
+                FXSQLVARs^[i].InternalSetAsString(@FXSQLVARs^[i].FWideTempValue, True, True);
+          end;
         end;
       end;
       FXSQLVARs^[i].FIsDeferredSetting := False;
