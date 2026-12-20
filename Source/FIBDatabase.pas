@@ -3782,7 +3782,7 @@ begin
   if VarIsNull(v) then
     Result := ''
   else
-    Result := VarAsType(v, varString)
+    Result := VarToStr(v)
 end;
 
 function TFIBDatabase.QueryValueAsStr(const aSQL: string; FieldNo: Integer; ParamValues: array of variant): string;
@@ -3793,7 +3793,7 @@ begin
   if VarIsNull(v) then
     Result := ''
   else
-    Result := VarAsType(v, varString)
+    Result := VarToStr(v)
 end;
 
 function TFIBDatabase.InternalQueryValue(const aSQL: string; FieldNo: Integer;

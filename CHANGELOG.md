@@ -20,6 +20,12 @@
   ([#125](https://github.com/madorin/fibplus/pull/125),
   [#122](https://github.com/madorin/fibplus/pull/122)).
 
+#### Queries and parameters
+
+- `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks with
+  Delphi 2009 and later: the value went through an `AnsiString`
+  ([#119](https://github.com/madorin/fibplus/pull/119)).
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the metadata of the dropped one
