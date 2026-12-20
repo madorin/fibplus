@@ -34,6 +34,10 @@ const
   FBDec34Digits  = 34;
   FBInt128Digits = 39;
 
+  // FormatDateTime formats of dates and times as the server reads them, whatever the regional settings
+  FBDateFormat = 'yyyy"-"mm"-"dd';
+  FBTimeFormat = 'hh":"nn":"ss"."zzz';
+
   // Time zone IDs
   FBGmtZoneID       = 65535;
   FBOffsetZoneBias  = 1439; // offset zone ID = offset in minutes + 1439

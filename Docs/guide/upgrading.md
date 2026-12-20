@@ -8,10 +8,21 @@ Find the version you use now, then read every section above it, from the one jus
 
 | Version | Status | Notes |
 |---------|--------|-------|
+| [7.9.4](#794) | Unreleased | Bug fixes. |
 | 7.9.3 | 2026-12-01 | `TFIBXSQLVAR.ServerNullable` for the nullability described by the server, and bug fixes. |
 | [7.9.2](#792) | 2026-11-01 | `EFIBError.ErrorArgument` for the string arguments of the status vector, the Delphi XE, XE6 and XE8 packages renamed, and many bug fixes. |
 | [7.9.1](#791) | 2026-10-09 | Text in the code page of each column's character set, *Firebird 4+* statement and idle timeouts and read consistency, *Firebird 5+* parallel workers, an FMX login dialog package, and many bug fixes. |
 | [7.9.0](#790) | 2026-10-01 | First release of the community maintained FIBPlus. Based on the FIBPlus 7 sources of build 632 (2014-02-17). |
+
+## 7.9.4
+
+### Changed behavior
+
+#### Dates and times in delimited batch files
+
+`TFIBOutputDelimitedFile` writes `DATE` as `yyyy-mm-dd`, `TIME` as `hh:nn:ss.zzz` and `TIMESTAMP` as both, followed by the time zone for the types `WITH TIME ZONE` (in `UTC` when the client does not know the region). Before, it wrote them in the regional format of `AsString`, without milliseconds, and the server could not read some of them back (a 12 hour time, a month name) or read them wrong (`dd/mm/yyyy` as `mm/dd/yyyy`). `TFIBInputDelimitedFile` reads the files of both formats as before, and older versions read the new files.
+
+Code that reads the file with another tool or expects the regional format: parse the new format, or derive from `TFIBOutputDelimitedFile` and override `ColumnText`.
 
 ## 7.9.2
 
