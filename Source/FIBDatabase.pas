@@ -43,7 +43,7 @@ type
   TFIBUseRepository = (urFieldsInfo, urDataSetInfo, urErrorMessagesInfo);
   TFIBUseRepositories = set of TFIBUseRepository;
   TFIBContextSpace = (csSystem, csSession, csTransaction);
-  TFIBDatabaseRunStateValue = (drsInCloseLostConnect, drsInRestoreLostConnect, drsInClose);
+  TFIBDatabaseRunStateValue = (drsInCloseLostConnect, drsInRestoreLostConnect, drsInClose, drsInDrop);
   TFIBDatabaseRunState = set of TFIBDatabaseRunStateValue;
   TFIBBeforeSaveBlobToSwapEvent = procedure(const TableName, FieldName: string;
   { const } RecordKeyValues: array of Variant; Stream: TStream;
@@ -2549,6 +2549,8 @@ procedure ClearMetadataCaches(DB: TFIBDatabase);
 begin
   TableInfoCache.ClearForDataBase(DB);
   StoredProcInfoCache.ClearSPInfo(DB);
+  DataSetInfoCache.ClearForDataBase(DB);
+  ErrorMessageCache.ClearForDataBase(DB);
 end;
 
 procedure TFIBDatabase.CreateDatabase;
@@ -2594,10 +2596,16 @@ procedure TFIBDatabase.DropDatabase;
 begin
   CheckActive;
   LoadLibrary;
-  Call(FClientLibrary.isc_drop_database(StatusVector, @FHandle), True);
-  FHandle := nil;
+  // Close with isc_drop_database in place of the detach: the transactions end and the
+  // components free their statements while the attachment still exists
+  Include(FDatabaseRunState, drsInDrop);
+  try
+    InternalClose(False);
+  finally
+    Exclude(FDatabaseRunState, drsInDrop);
+  end;
   ClearMetadataCaches(Self);
-  FCapabilities.Clear;
+  FInternalTransaction.Timeout := 0;
 end;
 
 // Set up the FDPBBuffer correctly.
@@ -2776,7 +2784,8 @@ begin
   // the error handler may close again while closing
   if drsInClose in FDatabaseRunState then
     Exit;
-  if FCacheSchemaOptions.AutoSaveToFile and not(csDesigning in ComponentState) then
+  if FCacheSchemaOptions.AutoSaveToFile and not(csDesigning in ComponentState) and
+    not(drsInDrop in FDatabaseRunState) then
     SaveSchemaToFile(FCacheSchemaOptions.LocalCacheFile);
   (*
     * Check that the database connection is active.
@@ -2825,19 +2834,27 @@ begin
       * release the client resources.
     *)
 
-    try
-      if (not HandleIsShared) and (Call(FClientLibrary.isc_detach_database(StatusVector, @FHandle),
-        not Force) > 0) and (not Force) then
-        IBError(Self, Self)
-      else
-        begin
-          FHandle := nil;
-          FHandleIsShared := False;
-        end;
-    except
+    if drsInDrop in FDatabaseRunState then
+    begin
+      // a failed drop raises and leaves the attachment open
+      Call(FClientLibrary.isc_drop_database(StatusVector, @FHandle), True);
       FHandle := nil;
       FHandleIsShared := False;
-    end;
+    end
+    else
+      try
+        if (not HandleIsShared) and (Call(FClientLibrary.isc_detach_database(StatusVector, @FHandle),
+          not Force) > 0) and (not Force) then
+          IBError(Self, Self)
+        else
+          begin
+            FHandle := nil;
+            FHandleIsShared := False;
+          end;
+      except
+        FHandle := nil;
+        FHandleIsShared := False;
+      end;
 
 {$IFNDEF NO_MONITOR}
     if MonitoringEnabled then
@@ -2854,7 +2871,10 @@ begin
     FCapabilities.Clear;
     DoAfterDisconnect;
     if Assigned(FSQLLogger) then
-      FSQLLogger.WriteData(CmpFullName(Self), 'Disconnect', '', lfConnect);
+      if drsInDrop in FDatabaseRunState then
+        FSQLLogger.WriteData(CmpFullName(Self), 'Drop database', '', lfConnect)
+      else
+        FSQLLogger.WriteData(CmpFullName(Self), 'Disconnect', '', lfConnect);
   finally
     // only own states: the error handler may have started a restore
     if not(drsInCloseLostConnect in OldRunState) then

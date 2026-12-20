@@ -28,6 +28,12 @@ Setting `Stop` to `True` in a BLOB progress callback (`OnReadBlobField`, `OnWrit
 
 Code that sets `Stop` and expects the call to return normally: catch `EAbort` there, or test the reason it stopped after the call. In a VCL or FMX application an `EAbort` that reaches the event loop shows nothing.
 
+#### DropDatabase
+
+`TFIBDatabase.DropDatabase` closes the connection as `Close` does, with the drop in place of the detach. `BeforeDisconnect` and `AfterDisconnect` run, every transaction of the database ends with its `TimeoutAction`, its datasets close and its queries free their statements. Before, only the drop ran: the components kept handles of the dropped attachment, and a later `Commit`, `StartTransaction` or a query on a database created again under the same name failed, as did `Free` of the `TFIBDatabase`.
+
+Code that handles `BeforeDisconnect` or `AfterDisconnect` and must not run for a drop: test `Connected` and your own flag set around `DropDatabase`. A drop the server refuses (another attachment uses the database) raises as before, but the transactions and datasets are already closed then.
+
 ## 8.0.0
 
 ### Build

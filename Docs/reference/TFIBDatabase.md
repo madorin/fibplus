@@ -372,8 +372,8 @@ Both methods read the system tables in the internal transaction of the database 
 
 | Name | Description |
 |------|-------------|
-| `CreateDatabase` | Run `CREATE DATABASE` with `DBName` and the text of `DBParams`. The new attachment is open afterwards. Raises if already connected. The statement is sent in the system code page, also with `utf8_filename`; a character outside it raises `feCantTransliterateParam`. |
-| `DropDatabase` | Delete the connected database. |
+| `CreateDatabase` | Run `CREATE DATABASE` with `DBName` and the text of `DBParams`. The new attachment is open afterwards, and the cached metadata of a database with the same `DBName` is cleared. Raises if already connected. The statement is sent in the system code page, also with `utf8_filename`; a character outside it raises `feCantTransliterateParam`. |
+| `DropDatabase` | Delete the connected database. It closes the connection as `Close` does, with the drop in place of the detach: `BeforeDisconnect` runs, every transaction of the database ends with its `TimeoutAction`, the datasets close and the queries free their statements, then `AfterDisconnect` runs. The metadata of the database (`TableInfoCache` and the stored procedure, dataset and error message caches) is cleared. When the server refuses the drop, for example because another attachment uses the database, the error is raised and the connection stays open; the transactions and datasets are already closed then. |
 | `ShutDown(ShutParams, Delay)` | Connect with the `shutdown` parameter built from the `isc_dpb_shut_*` values in `ShutParams`, and with `shutdown_delay` when `Delay` is greater than `0`; then disconnect. Only the user name and password of the old parameters are kept for the call; `DBParams` is restored afterwards. |
 | `Online` | Bring a shut down database online with the `online` parameter, in the same way as `ShutDown`. |
 

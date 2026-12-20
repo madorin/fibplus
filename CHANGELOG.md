@@ -27,6 +27,16 @@
   connection. It is now closed and prepared again, as when `Database` is changed. A transaction
   of the same database still keeps the statement prepared
   ([#128](https://github.com/madorin/fibplus/pull/128)).
+- `DropDatabase` only dropped the database, also in 7.9: the transactions, among them the
+  internal one, stayed active and the queries prepared with handles of the dropped attachment.
+  `Free` of the `TFIBDatabase` raised "invalid transaction handle", and on a database created
+  again with the same object `Commit`, `StartTransaction` and the internal metadata queries
+  failed ("invalid statement handle"). It closes now as `Close` does, with the drop in place of
+  the detach: `BeforeDisconnect` and `AfterDisconnect` run, the transactions end, the datasets
+  close. The dataset and error message caches of the database are cleared too, also by
+  `CreateDatabase` ([#125](https://github.com/madorin/fibplus/pull/125),
+  [#122](https://github.com/madorin/fibplus/pull/122)). See
+  [Upgrading](Docs/guide/upgrading.md#dropdatabase).
 
 #### Queries and parameters
 
