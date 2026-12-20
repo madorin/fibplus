@@ -1491,9 +1491,7 @@ begin
         // the stream holds the cached updates that ApplyUpdates writes
         FCountUpdatesPending := 0;
         if FCachedUpdates then
-          for i := 0 to FRecordCount - 1 do
-            if CachedStatus(i) in [cusModified, cusInserted, cusDeleted] then
-              Inc(FCountUpdatesPending);
+          CountCachedUpdates;
         FUpdatesPending := FCountUpdatesPending > 0;
       end;
       First;
@@ -2089,8 +2087,11 @@ begin
       FUpdatesPending := bRecordsSkipped;
     except
       UndoFailedRun;
+      CountCachedUpdates;
       raise;
     end;
+    // the applied rows no longer wait
+    CountCachedUpdates;
     // Skipped records stay cached, the applied ones are committed
     if FAutoCommit then
       AutoCommitUpdateTransaction
@@ -2355,6 +2356,7 @@ begin
     end;
 
   FUpdatesPending := False;
+  FCountUpdatesPending := 0;
 
   //
   if UseGlobalContainer then

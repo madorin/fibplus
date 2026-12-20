@@ -47,6 +47,12 @@
   OCTETS`, `VARBINARY`) as `NULL`: `EmptyStrToNull`, on by default, took it for an empty
   string. When the length of the value is known (`AsString`, `AsOctetsData`), only a length of 0
   is empty now ([#120](https://github.com/madorin/fibplus/pull/120)).
+- `ApplyUpdates` did not lower `CountUpdatesPending` for the rows it applied, so the count grew
+  with every apply until `CommitUpdatesToCache`. `RevertRecord` and `Undelete` take
+  `UpdatesPending` from it, which could then stay `True` with nothing to send. The count is now
+  taken from the cached rows after each apply, also after a failed one
+  ([#117](https://github.com/madorin/fibplus/pull/117)). `Open` did not reset the count either:
+  a dataset closed with cached updates started with the old count after `Open`.
 
 #### Schema cache
 

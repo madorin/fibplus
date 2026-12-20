@@ -844,6 +844,8 @@ type
     function RefreshAppliedRow(Buff: TRecordBuffer): Boolean;
     procedure InternalRevertRecord(RecordNumber: Integer; WithUnInserted: Boolean);
     function CachedStatus(RecordNumber: Integer): TCachedUpdateStatus;
+    // Counts the rows whose cached status says that they wait
+    procedure CountCachedUpdates;
     function IsVisibleStat(Buffer: TRecordBuffer): Boolean;
     function IsVisible(Buffer: TRecordBuffer): Boolean; virtual;
     procedure SaveOldBuffer(Buffer: TRecordBuffer);
@@ -5897,6 +5899,16 @@ begin
   if FUniDirectional or (FCacheModelOptions.CacheModelKind = cmkLimitedBufferSize) then
     RecordNumber := RecordNumber mod FCacheModelOptions.FBufferChunks;
   Result := TCachedUpdateStatus(PSavedRecordData(FRecordsCache.pRecBuff(RecordNumber + 1))^.rdFlags and 7);
+end;
+
+procedure TFIBCustomDataSet.CountCachedUpdates;
+var
+  i: Integer;
+begin
+  FCountUpdatesPending := 0;
+  for i := 0 to FRecordCount - 1 do
+    if CachedStatus(i) in [cusModified, cusInserted, cusDeleted] then
+      Inc(FCountUpdatesPending);
 end;
 
 (*
@@ -11126,7 +11138,8 @@ begin
     end;
   ChangeScreenCursor(iCurScreenState);
   try
-    FUpdatesPending := false;
+    FUpdatesPending := False;
+    FCountUpdatesPending := 0;
     if FQSelect.MacroChanged then
       SQLChanging(QSelect);
     if not FPrepared or not FQSelect.Prepared then
