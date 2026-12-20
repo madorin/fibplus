@@ -188,6 +188,7 @@ type
     procedure Clear;
     procedure ClearDSInfo(DataSet: TFIBDataset); overload;
     procedure ClearDSInfo(DS_ID: integer); overload;
+    procedure ClearForDataBase(aDataBase: TFIBDataBase);
 
     procedure SaveToStream(Stream: TStream);
     procedure LoadFromStream(Stream: TStream);
@@ -237,6 +238,7 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Clear;
+    procedure ClearForDataBase(aDataBase: TFIBDataBase);
   public
     procedure SaveToStream(Stream: TStream);
     procedure LoadFromStream(Stream: TStream);
@@ -2446,6 +2448,26 @@ begin
   end;
 end;
 
+procedure TpDataSetInfoCollect.ClearForDataBase(aDataBase: TFIBDataBase);
+var
+  i: integer;
+begin
+  if aDataBase = nil then
+    Exit;
+  FLock.Acquire;
+  try
+    with FListDataSetInfo do
+      for i := Pred(Count) downto 0 do
+        if TpDataSetInfo(Objects[i]).FDBName = aDataBase.DBName then
+        begin
+          Objects[i].Free;
+          Delete(i);
+        end;
+  finally
+    FLock.Release;
+  end;
+end;
+
 procedure TpDataSetInfoCollect.ClearDSInfo(DS_ID: integer);
 var
   ID_Str: string;
@@ -2861,6 +2883,24 @@ begin
   FLock.BeginWrite;
   try
     ClearDatabases;
+  finally
+    FLock.EndWrite;
+  end;
+end;
+
+procedure TpErrorMessagesCollect.ClearForDataBase(aDataBase: TFIBDataBase);
+var
+  Index: Integer;
+begin
+  if aDataBase = nil then
+    Exit;
+  FLock.BeginWrite;
+  try
+    if FDatabases.Find(aDataBase.DBName, Index) then
+    begin
+      FDatabases.Objects[Index].Free;
+      FDatabases.Delete(Index);
+    end;
   finally
     FLock.EndWrite;
   end;

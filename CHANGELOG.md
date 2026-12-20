@@ -2,6 +2,27 @@
 
 ## [7.9.4] - Unreleased
 
+### Fixed
+
+#### Connection and transactions
+
+- `DropDatabase` only dropped the database: the transactions, among them the internal one,
+  stayed active and the queries prepared with handles of the dropped attachment. `Free` of the
+  `TFIBDatabase` raised "invalid transaction handle", and on a database created again with the
+  same object `Commit`, `StartTransaction` and the internal metadata queries failed ("invalid
+  statement handle"). It closes now as `Close` does, with the drop in place of the detach:
+  `BeforeDisconnect` and `AfterDisconnect` run, the transactions end, the datasets close
+  ([#125](https://github.com/madorin/fibplus/pull/125),
+  [#122](https://github.com/madorin/fibplus/pull/122)).
+
+#### Schema cache
+
+- A database created again under the name of a dropped one got the metadata of the dropped one
+  (primary key, parameters of `TpFIBStoredProc`, dataset and error message repository entries):
+  the caches are kept per database name, and `CreateDatabase` and `DropDatabase` did not clear
+  them. Each dropped database also left its entries in memory
+  ([#118](https://github.com/madorin/fibplus/pull/118)).
+
 ## [7.9.3] - 2026-12-01
 
 ### Added
