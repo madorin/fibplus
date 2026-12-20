@@ -77,6 +77,11 @@
   dataset, such as the current row, and always after a rollback. Another user could edit the
   row meanwhile. After a rollback the next `Edit` also reads the row again, so it shows the values
   that are in the database ([#132](https://github.com/madorin/fibplus/pull/132)).
+- `BookmarkValid` and `CompareBookmarks` of a closed or not yet opened dataset raised an access
+  violation, also in 7.9, for example when a grid checked its saved bookmarks while the dataset
+  was closed. `BookmarkValid` returns `False` there now, also with `cmkLimitedBufferSize`, which
+  returned `True`; `CompareBookmarks` compares the record numbers
+  ([#133](https://github.com/madorin/fibplus/pull/133)).
 
 #### Schema cache
 

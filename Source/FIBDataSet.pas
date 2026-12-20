@@ -4254,18 +4254,13 @@ end;
 
 function TFIBCustomDataSet.BookmarkValid(BookMark: TBookMark): Boolean;
 begin
-  if Assigned(BookMark) then
-    case FCacheModelOptions.FCacheModelKind of
-      cmkStandard:
-        if BookmarkSize = SizeOf(TFIBBookmark) then
-          Result := FRecordsCache.BookmarkValid(PFIBBookMark(BookMark)^.bRecordNumber)
-        else
-          Result := True;
-      else
-        Result := True;
-    end
+  // a closed dataset has no records cache
+  if (BookMark = nil) or (FRecordsCache = nil) then
+    Result := False
+  else if (FCacheModelOptions.FCacheModelKind = cmkStandard) and (BookmarkSize = SizeOf(TFIBBookmark)) then
+    Result := FRecordsCache.BookmarkValid(PFIBBookMark(BookMark)^.bRecordNumber)
   else
-    Result := false;
+    Result := True;
 end;
 
 procedure TFIBCustomDataSet.Post;
@@ -7638,10 +7633,13 @@ begin
   Result := RetCodes[Bookmark1 = nil, Bookmark2 = nil];
   if Result = 2 then // Both bookmarks are initialized
     begin
-      with FRecordsCache do
+      R1 := PFIBBookMark(Bookmark1)^.bRecordNumber;
+      R2 := PFIBBookMark(Bookmark2)^.bRecordNumber;
+      // without a cache (closed dataset) in the order of the numbers, as without a record map
+      if FRecordsCache <> nil then
         begin
-          R1 := RecordByBookMark(PFIBBookMark(Bookmark1)^.bRecordNumber);
-          R2 := RecordByBookMark(PFIBBookMark(Bookmark2)^.bRecordNumber);
+          R1 := FRecordsCache.RecordByBookMark(R1);
+          R2 := FRecordsCache.RecordByBookMark(R2);
         end;
       if R1 < R2 then
         Result := -1
