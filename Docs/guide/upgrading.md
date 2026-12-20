@@ -34,6 +34,12 @@ Code that sets `Stop` and expects the call to return normally: catch `EAbort` th
 
 Code that handles `BeforeDisconnect` or `AfterDisconnect` and must not run for a drop: test `Connected` and your own flag set around `DropDatabase`. A drop the server refuses (another attachment uses the database) raises as before, but the transactions and datasets are already closed then.
 
+#### UpdatesPending after ApplyUpdatesToDatabase
+
+`ApplyUpdatesToDatabase` with `DontChangeCacheFlags` `True` (the default, also used by `TFIBDatabase.ApplyUpdates`) leaves the rows with their cached status, and `UpdatesPending` now stays `True` until `CommitUpdatesToCache`. Before, it became `False`, although the next `ApplyUpdates` sent the rows again and `CancelUpdates` did nothing. When `TFIBDatabase.ApplyUpdates` fails at a later dataset, the earlier ones now report their rows as pending, so `CancelUpdates` reverts them after the rollback.
+
+Code that tests `UpdatesPending` between `ApplyUpdatesToDatabase` and `CommitUpdatesToCache`: it is `True` there now. The state after `CommitUpdatesToCache` does not change.
+
 ## 8.0.0
 
 ### Build

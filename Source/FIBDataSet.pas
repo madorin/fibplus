@@ -14502,7 +14502,9 @@ begin
           SaveFlagsForRecordsInExecBlock;
         end;
 
-      FUpdatesPending := bRecordsSkipped;
+      // with DontChangeCacheFlags the rows stay pending until CommitUpdatesToCache
+      if not DontChangeCacheFlags then
+        FUpdatesPending := bRecordsSkipped;
     except
       UndoFailedRun;
       CountCachedUpdates;

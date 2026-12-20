@@ -82,6 +82,12 @@
   taken from the cached rows after each apply, also after a failed one
   ([#117](https://github.com/madorin/fibplus/pull/117)). `Open` did not reset the count either,
   also in 7.9: a dataset closed with cached updates started with the old count after `Open`.
+- `ApplyUpdatesToDatabase`, which leaves the rows with their cached status until
+  `CommitUpdatesToCache`, set `UpdatesPending` to `False`. When `TFIBDatabase.ApplyUpdates` failed
+  at a later dataset, the earlier ones reported nothing pending, and `CancelUpdates` did nothing
+  after the rollback. `UpdatesPending` stays `True` now until `CommitUpdatesToCache`
+  ([#126](https://github.com/madorin/fibplus/pull/126)). See
+  [Upgrading](Docs/guide/upgrading.md#updatespending-after-applyupdatestodatabase).
 - With `poProtectedEdit` a posted row was not locked again when it was edited after the update
   transaction had ended, also in 7.9: after a commit while it was still in the buffers of the
   dataset, such as the current row, and always after a rollback. Another user could edit the

@@ -332,7 +332,7 @@ Cached status after the statements ran, without `UseExecuteBlock`:
 - An inserted or modified row becomes unmodified.
 - A deleted row becomes `cusDeletedApplied`, except when `poRefreshAfterDelete` is set and `RefreshSQL` still returns the row (it keeps `cusDeleted`), and when `DeleteSQL` is `No Action` (the row keeps `cusDeleted` and the delete update objects do not run).
 
-`ApplyUpdatesToDatabase` leaves the statuses as they were. Under the conditions of the savepoint above, it runs all its rows under one savepoint: when a row fails, everything it applied is rolled back, so the database matches the statuses. A `Post` or `Delete` with `CachedUpdates` and `AutoCommit` calls `ApplyUpdatesToDatabase`, commits once, and then marks the rows applied.
+`ApplyUpdatesToDatabase` leaves the statuses as they were, so `UpdatesPending` stays `True` until `CommitUpdatesToCache`. Under the conditions of the savepoint above, it runs all its rows under one savepoint: when a row fails, everything it applied is rolled back, so the database matches the statuses. A `Post` or `Delete` with `CachedUpdates` and `AutoCommit` calls `ApplyUpdatesToDatabase`, commits once, and then marks the rows applied.
 
 | Action | Returned by `OnUpdateRecord` | Chosen in `OnUpdateError` |
 |--------|------------------------------|---------------------------|
@@ -356,7 +356,7 @@ With `UseExecuteBlock`, the code behaves as follows:
 | Name | Description |
 |------|-------------|
 | `ApplyUpdates` | Send the cached changes as described above. Same as `ApplyUpdatesToDatabase(False)`. |
-| `ApplyUpdatesToDatabase(DontChangeCacheFlags)` | The same loop. With `DontChangeCacheFlags` `True` (the default) the rows keep their cached status. Call `CommitUpdatesToCache` after the transaction commits. |
+| `ApplyUpdatesToDatabase(DontChangeCacheFlags)` | The same loop. With `DontChangeCacheFlags` `True` (the default) the rows keep their cached status and `UpdatesPending` stays `True`. Call `CommitUpdatesToCache` after the transaction commits. |
 | `CommitUpdatesToCache` | Clear the cached update status: inserted and modified rows become unmodified, deleted rows become `cusDeletedApplied`. `UpdatesPending` becomes `False`. |
 
 With `AutoCommit` and `CachedUpdates`, each `Post` and `Delete` runs `ApplyUpdatesToDatabase`, commits the update transaction, and runs `CommitUpdatesToCache`. The last call is made also when `OnUpdateError` chose `uaSkip`, so skipped rows are then marked applied and `UpdatesPending` is `False`.
