@@ -8184,6 +8184,7 @@ begin
     end;
 
   FUpdatesPending := False;
+  FCountUpdatesPending := 0;
 
   //
   if UseGlobalContainer then
@@ -11378,7 +11379,8 @@ begin
     end;
   ChangeScreenCursor(iCurScreenState);
   try
-    FUpdatesPending := false;
+    FUpdatesPending := False;
+    FCountUpdatesPending := 0;
     if FQSelect.MacroChanged then
       SQLChanging(QSelect);
     if not FPrepared or not FQSelect.Prepared then
