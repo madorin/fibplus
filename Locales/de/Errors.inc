@@ -124,5 +124,6 @@
     'Blob-Datei %s, Parameter %s: %s',
     '%s: die Batch-Daten haben den Zeichensatz %s, die Verbindung den Zeichensatz %s',
     'Der Wert von %s enthält ein Zeichen, das die Codepage %d nicht hat',
-    '%s: Formatversion %d wird nicht unterstützt, das Maximum ist %d'
+    '%s: Formatversion %d wird nicht unterstützt, das Maximum ist %d',
+    'Array %s.%s: die Zeichenkette "%s" ist länger als %d Zeichen'
   );

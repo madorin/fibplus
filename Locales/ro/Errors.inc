@@ -124,5 +124,6 @@
     'Fișierul de blob-uri %s, parametrul %s: %s',
     '%s: datele lotului au setul de caractere %s, conexiunea are setul de caractere %s',
     'Valoarea %s conține un caracter pe care pagina de cod %d nu îl are',
-    '%s: versiunea %d a formatului nu este suportată, maximul este %d'
+    '%s: versiunea %d a formatului nu este suportată, maximul este %d',
+    'Array %s.%s: șirul "%s" depășește numărul permis de caractere (%d)'
   );

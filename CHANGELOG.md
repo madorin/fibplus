@@ -107,6 +107,12 @@
   changed, also in 7.9, so it kept the rows of the previous master row. The dataset keeps a copy
   of each BLOB it sent as a master parameter, until it closes, and compares the BLOB of the
   current master row with it ([#123](https://github.com/madorin/fibplus/pull/123)).
+- A string element of an array with a multibyte character set, such as `CHAR(3) CHARACTER SET
+  UTF8`, took as many characters as its bytes had room for, also in 7.9: when the connection has
+  the charset of the column, the server stores the bytes without counting the characters, and
+  the element could not be read afterwards ("string truncation"). The characters are counted
+  now: the blanks beyond the length are dropped, as the server does, and a longer string raises
+  an error, as one longer than the bytes did ([#130](https://github.com/madorin/fibplus/pull/130)).
 
 #### Schema cache
 

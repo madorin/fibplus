@@ -124,5 +124,6 @@
     'Arquivo de blobs %s, parâmetro %s: %s',
     '%s: os dados do lote têm o conjunto de caracteres %s, a conexão o conjunto de caracteres %s',
     'O valor de %s contém um caractere que a página de código %d não tem',
-    '%s: a versão %d do formato não é suportada, a máxima é %d'
+    '%s: a versão %d do formato não é suportada, a máxima é %d',
+    'Array %s.%s: a string "%s" tem mais de %d caracteres'
   );

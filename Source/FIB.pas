@@ -196,7 +196,8 @@ type
     feBlobFileError,
     feBatchCharsetMismatch,
     feCantTransliterateParam,
-    feFormatVersionNotSupported
+    feFormatVersionNotSupported,
+    feArrayStringTooManyChars
   );
 
   TFIBStatusVector = array [0 .. 19] of ISC_STATUS;
