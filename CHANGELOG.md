@@ -41,6 +41,13 @@
   loaded now when the client library has them, and raise an exception otherwise, as
   `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are loaded now too.
 
+#### Datasets and fields
+
+- A dataset stored a string or binary value that starts with a zero byte (`CHARACTER SET
+  OCTETS`, `VARBINARY`) as `NULL`: `EmptyStrToNull`, on by default, took it for an empty
+  string. When the length of the value is known (`AsString`, `AsOctetsData`), only a length of 0
+  is empty now ([#120](https://github.com/madorin/fibplus/pull/120)).
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the metadata of the dropped one
