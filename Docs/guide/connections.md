@@ -34,7 +34,7 @@ if not Database.Connected then
 
 `Open` on a database that is already connected does nothing.
 
-The attach, including the login dialog, runs inside a global lock, so connects started in other threads wait for it.
+Connects from several threads run at the same time, so a server that does not answer holds only its own connect. A client library older than Firebird 2.5 or InterBase 2009 is not thread-safe: with it the attach runs inside a global lock, and connects started in other threads wait for it. The login dialog is shown before, outside the lock.
 
 `SQLDialect` is `3` unless you set it. When the database has a lower dialect than `SQLDialect`, `SQLDialect` is lowered to the database dialect after the attach. While connected, a dialect above the database dialect raises.
 

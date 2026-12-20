@@ -3078,7 +3078,7 @@ var
   isc_res: ISC_STATUS;
   i: Integer;
   SV: PISC_STATUS;
-  UseCryptKey: Boolean;
+  UseCryptKey, Serialize: Boolean;
   DoConnect: Boolean;
   AttachName: AnsiString;
   UTF8Name: UTF8String;
@@ -3113,33 +3113,36 @@ begin
   *)
   if FUseLoginPrompt and not Login then
     FIBError(feOperationCancelled, [nil]);
-  ConnectLock.Acquire;
+  (*
+    * Generate a new DPB if necessary
+  *)
+  if FDBParamsChanged or (FDPBIsFirebird <> FConnectParams.IsFirebird) then
+    begin
+      // without sql_dialect the server takes dialect 1 and uppercases a quoted role name
+      GenerateDPB(FDBParams, DPB, FDPBLength, FConnectParams.IsFirebird, FSQLDialect,
+        (FClientLibrary.Version.Product = fpFirebird) and (FClientLibrary.Version.Major >= 3));
+      FIBAlloc(FDPB, 0, FDPBLength);
+      Move(DPB[1], FDPB[0], FDPBLength);
+      FDPBIsFirebird := FConnectParams.IsFirebird;
+      // only now: GenerateDPB raises for a wrong line and the next open must build it again
+      FDBParamsChanged := False;
+    end;
+  (*
+    * Attach to the database, and raise an IB error if
+    * the statement doesn't execute correctly.
+  *)
+  if DPBUsesUTF8(FDBParams, FConnectParams.IsFirebird) then
+    begin
+      UTF8Name := UTF8Encode(FDBName);
+      SetString(AttachName, PAnsiChar(UTF8Name), Length(UTF8Name));
+    end
+  else
+    AttachName := EncodeParam('DBName', FDBName, FIBCodePageSystem);
+  // an older client attaches one thread at a time; a newer one does not wait for a slow server
+  Serialize := not FIBClientThreadSafe(FClientLibrary.Version);
+  if Serialize then
+    ConnectLock.Acquire;
   try
-    (*
-      * Generate a new DPB if necessary
-    *)
-    if FDBParamsChanged or (FDPBIsFirebird <> FConnectParams.IsFirebird) then
-      begin
-        // without sql_dialect the server takes dialect 1 and uppercases a quoted role name
-        GenerateDPB(FDBParams, DPB, FDPBLength, FConnectParams.IsFirebird, FSQLDialect,
-          (FClientLibrary.Version.Product = fpFirebird) and (FClientLibrary.Version.Major >= 3));
-        FIBAlloc(FDPB, 0, FDPBLength);
-        Move(DPB[1], FDPB[0], FDPBLength);
-        FDPBIsFirebird := FConnectParams.IsFirebird;
-        // only now: GenerateDPB raises for a wrong line and the next open must build it again
-        FDBParamsChanged := False;
-      end;
-    (*
-      * Attach to the database, and raise an IB error if
-      * the statement doesn't execute correctly.
-    *)
-    if DPBUsesUTF8(FDBParams, FConnectParams.IsFirebird) then
-      begin
-        UTF8Name := UTF8Encode(FDBName);
-        SetString(AttachName, PAnsiChar(UTF8Name), Length(UTF8Name));
-      end
-    else
-      AttachName := EncodeParam('DBName', FDBName, FIBCodePageSystem);
     SV := StatusVector;
     // The crypt callback is per thread, set only around this attachment
     UseCryptKey := (FCryptKey <> '') or Assigned(FOnCryptKeyRequest);
@@ -3158,7 +3161,8 @@ begin
         FCryptKeyCallback.Deactivate(FClientLibrary);
     end;
   finally
-    ConnectLock.Release
+    if Serialize then
+      ConnectLock.Release
   end;
 
   if isc_res > 0 then

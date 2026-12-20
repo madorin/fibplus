@@ -16,6 +16,12 @@
   value of a filtered BLOB and cancels the new BLOB. `LoadFromFile` and `FileToBlob` no longer
   call the callback a second time after the last segment. See
   [Upgrading](Docs/guide/upgrading.md#802).
+- `TFIBDatabase.Open` attaches from several threads at the same time with a thread-safe client
+  library (Firebird 2.5 and later, InterBase 2009 and later). The attach ran inside a lock of the
+  process, so a server that accepted the connection and did not answer held every other connect
+  until it timed out. Older and unknown clients keep the lock
+  ([#110](https://github.com/madorin/fibplus/pull/110)). See
+  [Upgrading](Docs/guide/upgrading.md#parallel-attach).
 
 ### Fixed
 

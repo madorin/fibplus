@@ -576,6 +576,9 @@ type
   end;
 
 function GetClientLibrary(const aLibName: string): IFIBClientLibrary;
+// A Firebird 2.5+ or InterBase 2009+ client can attach from several threads at once; False for
+// an older or unknown one
+function FIBClientThreadSafe(const Version: TFIBVersion): Boolean;
 
 {$IFNDEF C22}
 // System.Reset8087CW of Delphi XE and later
@@ -716,6 +719,16 @@ begin
 end;
 
 // The WI-V numbers are InterBase compatible (6.3 on Firebird), Firebird appends its version
+function FIBClientThreadSafe(const Version: TFIBVersion): Boolean;
+begin
+  case Version.Product of
+    fpFirebird: Result := (Version.Major > 2) or (Version.Major = 2) and (Version.Minor >= 5);
+    fpInterBase: Result := Version.Major >= 9;
+  else
+    Result := False;
+  end;
+end;
+
 function ParseClientVersion(const S: string): TFIBVersion;
 var
   Api: array [0 .. 3] of Integer;
