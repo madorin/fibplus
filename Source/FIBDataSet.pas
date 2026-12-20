@@ -14772,7 +14772,17 @@ begin
         FOnAskRecordCount(TFIBDataSet(Self), s);
       if s = '' then
         if Database.IsFirebirdConnect and (Database.ServerMajorVersion >= 2) then
-          s := 'Select Count(*) from (' + QSelect.ReadySQLText(False) + ')'
+          begin
+            // a derived table needs a distinct name for every column; Prepare would close an open cursor
+            if not QSelect.Open then
+              QSelect.Prepare;
+            s := '';
+            for i := 1 to QSelect.FieldCount do
+              s := s + ',C' + IntToStr(i);
+            // the line breaks end a "--" comment of SelectSQL
+            s := 'Select Count(*) from (' + #13#10 + QSelect.ReadySQLText(False) + #13#10 + ') COUNTED_ROWS(' +
+              FastCopy(s, 2, MaxInt) + ')';
+          end
         else
           s := CountSelect(QSelect.ReadySQLText(False));
       if (s + #13#10) <> SQL.Text then

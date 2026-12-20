@@ -87,6 +87,11 @@
   was closed. `BookmarkValid` returns `False` there now, also with `cmkLimitedBufferSize`, which
   returned `True`; `CompareBookmarks` compares the record numbers
   ([#133](https://github.com/madorin/fibplus/pull/133)).
+- With `psAskRecordCount` a dataset whose `SelectSQL` has a column without a name (`SUM(X)`, an
+  expression, a `UNION`) or two columns of the same name (a `JOIN`) did not open on Firebird 2
+  and later, also in 7.9: the count query puts `SelectSQL` in a derived table, which needs a
+  distinct name for every column. The count query names the columns itself now
+  ([#127](https://github.com/madorin/fibplus/pull/127)).
 
 #### Schema cache
 
