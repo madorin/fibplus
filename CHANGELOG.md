@@ -22,6 +22,18 @@
   until it timed out. Older and unknown clients keep the lock
   ([#110](https://github.com/madorin/fibplus/pull/110)). See
   [Upgrading](Docs/guide/upgrading.md#parallel-attach).
+- `ApplyUpdates` acts on every `UpdateAction` of `OnUpdateRecord`, as the VCL `TUpdateAction`
+  defines them: a handler that leaves `uaFail` raises an error that goes to `OnUpdateError`,
+  `uaAbort` ends the run with a silent `EAbort`, `uaApplied` marks the row applied, and `uaSkip`
+  leaves it pending with `UpdatesPending` `True`. Before, all four sent nothing and kept the row
+  pending, so the next `ApplyUpdates` called the handler for it again, and a skipped row left
+  `UpdatesPending` `False` ([#131](https://github.com/madorin/fibplus/pull/131), thanks to
+  Oberon82). `CommitUpdatesToCache` marks only the rows that `ApplyUpdatesToDatabase` applied:
+  `Post` and `Delete` with `AutoCommit` and `TFIBDatabase.ApplyUpdates` marked skipped rows and
+  rows changed after `ApplyUpdatesToDatabase` as applied, and lost them. `UpdatesPending` follows
+  `CountUpdatesPending`. With `UseExecuteBlock` a deleted row became unmodified after its batch,
+  and showed again, and the rows of a batch skipped in `OnUpdateError` were marked unmodified. See
+  [Upgrading](Docs/guide/upgrading.md#onupdaterecord-actions).
 
 ### Fixed
 

@@ -44,6 +44,30 @@ Code that handles `BeforeDisconnect` or `AfterDisconnect` and must not run for a
 
 Code that tests `UpdatesPending` between `ApplyUpdatesToDatabase` and `CommitUpdatesToCache`: it is `True` there now. The state after `CommitUpdatesToCache` does not change.
 
+#### OnUpdateRecord actions
+
+`ApplyUpdates` and `ApplyUpdatesToDatabase` now act on every `UpdateAction` that `OnUpdateRecord` returns, as the VCL defines them. Before, every action except `uaApply` and `uaRetry` sent nothing and left the row with its cached status, so the next `ApplyUpdates` called the handler for it again:
+
+| Action | Before | Now |
+|--------|--------|-----|
+| `uaFail` (left unchanged) | Nothing, no error. | `EFIBClientError` "OnUpdateRecord left UpdateAction as uaFail", passed to `OnUpdateError`. With a savepoint (*Firebird 2+*), what the handler wrote is rolled back. |
+| `uaAbort` | Nothing, no error. | `ApplyUpdates` ends with a silent `EAbort`. |
+| `uaApplied` | The row stayed pending. | The row is marked applied, as one the dataset sent. |
+| `uaSkip` | The row stayed pending, `UpdatesPending` became `False`. | The row stays pending, and `UpdatesPending` is `True`. |
+
+`uaApplied` chosen in `OnUpdateError` also marks the row applied, and `uaApply` chosen there runs the statements of the dataset without calling `OnUpdateRecord` again; `uaRetry` starts the row again with `OnUpdateRecord`.
+
+`CommitUpdatesToCache` marks as applied only the rows that `ApplyUpdatesToDatabase` applied. Before, it marked every pending row, so a row skipped by `OnUpdateRecord` or `OnUpdateError`, or changed again after `ApplyUpdatesToDatabase`, was lost. This also holds for `Post` and `Delete` with `CachedUpdates` and `AutoCommit`, and for `TFIBDatabase.ApplyUpdates`. To mark every pending row applied without sending anything, call `ClearModifiedFlags(0)`.
+
+`UpdatesPending` is `True` exactly when `CountUpdatesPending` is above zero. Before, it was kept apart from the cache and could disagree with it, for example after a row skipped by `OnUpdateRecord`.
+
+With `UseExecuteBlock`, a deleted row becomes `cusDeletedApplied` after its batch is sent; before, it became unmodified and showed again. The rows of a batch skipped in `OnUpdateError` stay pending; before, they were marked unmodified.
+
+Code to check:
+
+- A handler that sends the row itself: set `UpdateAction := uaApplied`. A handler that only checks or changes values before the dataset sends the row: set `uaApply`.
+- Code that calls `CommitUpdatesToCache` to drop changes it did not apply with `ApplyUpdatesToDatabase`: call `ClearModifiedFlags(0)`.
+
 #### Dates and times in delimited batch files
 
 `TFIBOutputDelimitedFile` writes `DATE` as `yyyy-mm-dd`, `TIME` as `hh:nn:ss.zzz` and `TIMESTAMP` as both, followed by the time zone for the types `WITH TIME ZONE` (in `UTC` when the client does not know the region). Before, it wrote them in the regional format of `AsString`, without milliseconds, and the server could not read some of them back (a 12 hour time, a month name) or read them wrong (`dd/mm/yyyy` as `mm/dd/yyyy`). `TFIBInputDelimitedFile` reads the files of both formats as before, and older versions read the new files.

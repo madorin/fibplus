@@ -125,5 +125,6 @@
     '%s: the batch data has charset %s, the connection has charset %s',
     'The value of %s has a character that code page %d doesn''t have',
     '%s: format version %d is not supported, the maximum is %d',
-    'Array %s.%s: the string "%s" is longer than %d characters'
+    'Array %s.%s: the string "%s" is longer than %d characters',
+    '%s: OnUpdateRecord left UpdateAction as uaFail, the row was not applied'
   );

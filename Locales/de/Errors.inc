@@ -125,5 +125,6 @@
     '%s: die Batch-Daten haben den Zeichensatz %s, die Verbindung den Zeichensatz %s',
     'Der Wert von %s enthält ein Zeichen, das die Codepage %d nicht hat',
     '%s: Formatversion %d wird nicht unterstützt, das Maximum ist %d',
-    'Array %s.%s: die Zeichenkette "%s" ist länger als %d Zeichen'
+    'Array %s.%s: die Zeichenkette "%s" ist länger als %d Zeichen',
+    '%s: OnUpdateRecord hat UpdateAction auf uaFail gelassen, die Zeile wurde nicht übernommen'
   );

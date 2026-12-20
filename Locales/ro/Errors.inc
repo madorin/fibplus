@@ -125,5 +125,6 @@
     '%s: datele lotului au setul de caractere %s, conexiunea are setul de caractere %s',
     'Valoarea %s conține un caracter pe care pagina de cod %d nu îl are',
     '%s: versiunea %d a formatului nu este suportată, maximul este %d',
-    'Array %s.%s: șirul "%s" depășește numărul permis de caractere (%d)'
+    'Array %s.%s: șirul "%s" depășește numărul permis de caractere (%d)',
+    '%s: OnUpdateRecord a lăsat UpdateAction pe uaFail, rândul nu a fost aplicat'
   );

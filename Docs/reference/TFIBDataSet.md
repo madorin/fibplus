@@ -318,48 +318,46 @@ In both samples `DataSet` is a `TFIBDataSet`, `Database` a `TFIBDatabase`, and `
 `ApplyUpdates` posts a pending edit, starts `UpdateTransaction` when `poStartTransaction` is set, and visits the rows from the first. For each row with a cached status of modified, inserted, or deleted it does the following:
 
 1. When `OnUpdateRecord` is assigned, call it with `UpdateAction` set to `uaFail`; call it again while the handler sets `uaRetry`. Without a handler the action is `uaApply`.
-2. When the action is `uaApply` or `uaRetry`, run the statements for the row, but only when `CanEdit`, `CanInsert`, or `CanDelete` allows it. Without `UseExecuteBlock` these are the update objects and the dataset statement, see [Update objects](#update-objects). With `UseExecuteBlock` the row is added to an `EXECUTE BLOCK` batch instead, see below. Then the action becomes `uaApplied`, and `AfterUpdateRecord` is called with `Resume` set to `True`. When the handler sets `Resume` to `False`, `ApplyUpdates` ends with a silent `EAbort`; the remaining rows are not sent, and a batch that was not sent yet is dropped.
+2. Act on the action, see the table below. For `uaApply`, run the statements for the row, but only when `CanEdit`, `CanInsert`, or `CanDelete` allows it. Without `UseExecuteBlock` these are the update objects and the dataset statement, see [Update objects](#update-objects). With `UseExecuteBlock` the row is added to an `EXECUTE BLOCK` batch instead, see below. Then `AfterUpdateRecord` is called with `Resume` set to `True`. When the handler sets `Resume` to `False`, `ApplyUpdates` ends with a silent `EAbort`; the remaining rows are not sent, and a batch that was not sent yet is dropped.
 3. When `EFIBError` is raised in step 1 or 2, call `OnUpdateError` with `UpdateAction` set to `uaFail`. Other exceptions are not passed to the event.
-
-At the end of a normal run, `UpdatesPending` is `True` only when `OnUpdateError` chose `uaSkip` for some row. With `AutoCommit`, the update transaction is committed at the end, also when rows were skipped, and before an exception is raised (the rows applied before it are marked applied). The client fields are recalculated.
-
-A row that runs more than one statement (update objects, `OnUpdateRecord`, or a delete with `poRefreshAfterDelete`, without `UseExecuteBlock`) runs under a savepoint when the server is *Firebird 2+* and `UpdateTransaction.MainDatabase` is the database of the dataset. When the row fails, its statements are rolled back to the savepoint before `OnUpdateError` is called, and the row keeps its cached status, so `uaRetry` runs it from the start and an error leaves nothing of it to commit. Without the savepoint, the `AutoCommit` commit is skipped when such a row fails. When `ApplyUpdates` ends with an exception or `EAbort`, `UpdatesPending` stays `True`.
-
-The `AutoCommit` commit uses `CommitRetaining` when the update transaction is the same as `Transaction`, or when its `TimeoutAction` is `TACommitRetaining`. Rows are not committed one by one during `ApplyUpdates`; without `CachedUpdates`, each posted or deleted row is committed.
-
-Cached status after the statements ran, without `UseExecuteBlock`:
-
-- An inserted or modified row becomes unmodified.
-- A deleted row becomes `cusDeletedApplied`, except when `poRefreshAfterDelete` is set and `RefreshSQL` still returns the row (it keeps `cusDeleted`), and when `DeleteSQL` is `No Action` (the row keeps `cusDeleted` and the delete update objects do not run).
-
-`ApplyUpdatesToDatabase` leaves the statuses as they were, so `UpdatesPending` stays `True` until `CommitUpdatesToCache`. Under the conditions of the savepoint above, it runs all its rows under one savepoint: when a row fails, everything it applied is rolled back, so the database matches the statuses. A `Post` or `Delete` with `CachedUpdates` and `AutoCommit` calls `ApplyUpdatesToDatabase`, commits once, and then marks the rows applied.
 
 | Action | Returned by `OnUpdateRecord` | Chosen in `OnUpdateError` |
 |--------|------------------------------|---------------------------|
-| `uaApply` | The dataset runs its own statements for the row. | Run the statements for the row (again). |
-| `uaRetry` | Call the handler again. | Run the statements for the row again. |
-| `uaApplied` | Nothing more is done for the row. | The row counts as done. `AfterUpdateRecord` is not called. |
-| `uaSkip` | Nothing more is done for the row. `UpdatesPending` is not set. | Skip the row and go on. `UpdatesPending` is `True` at the end. |
-| `uaFail` | Nothing more is done for the row. No error is raised. | Raise the original error again. |
-| `uaAbort` | Nothing more is done for the row. No error is raised. | Raise `EAbort` with the message of the error. |
+| `uaApply` | The dataset runs its own statements for the row. | Run the statements of the dataset for the row, without calling `OnUpdateRecord`. |
+| `uaRetry` | Call the handler again. | Start the row again from step 1. |
+| `uaApplied` | The handler sent the row: it is marked applied. `AfterUpdateRecord` is not called. | The row is marked applied. |
+| `uaSkip` | Nothing is sent; the row stays pending. | Skip the row and go on; it stays pending. |
+| `uaFail` | Raise `EFIBClientError` "OnUpdateRecord left UpdateAction as uaFail", which goes to `OnUpdateError`. | Raise the error again. |
+| `uaAbort` | End `ApplyUpdates` with a silent `EAbort`. | Raise `EAbort` with the message of the error. |
 
-When the error came from `OnUpdateRecord` and `OnUpdateError` chooses `uaApply` or `uaRetry`, processing continues with step 2. `ApplyUpdates` does not change the cached status of a row for which `OnUpdateRecord` returns anything other than `uaApply` or `uaRetry`.
+When `AfterUpdateRecord` raises `EFIBError`, the row is already sent: in `OnUpdateError` only `uaFail` and `uaAbort` change anything, every other action leaves the row applied.
+
+`UpdatesPending` is `True` while `CountUpdatesPending` is above zero, so after a run it is `True` exactly when rows were skipped, not sent, or not reached because of an error. With `AutoCommit`, the update transaction is committed at the end, also when rows were skipped, and before an exception is raised (the rows applied before it are marked applied). The client fields are recalculated.
+
+A row that runs more than one statement (update objects, `OnUpdateRecord`, or a delete with `poRefreshAfterDelete`, without `UseExecuteBlock`) runs under a savepoint when the server is *Firebird 2+* and `UpdateTransaction.MainDatabase` is the database of the dataset. When the row fails, its statements are rolled back to the savepoint before `OnUpdateError` is called, and the row keeps its cached status, so `uaRetry` runs it from the start and an error leaves nothing of it to commit. This also undoes what an `OnUpdateRecord` handler wrote before it left `uaFail`. Without the savepoint, the `AutoCommit` commit is skipped when such a row fails.
+
+The `AutoCommit` commit uses `CommitRetaining` when the update transaction is the same as `Transaction`, or when its `TimeoutAction` is `TACommitRetaining`. Rows are not committed one by one during `ApplyUpdates`; without `CachedUpdates`, each posted or deleted row is committed.
+
+Cached status of an applied row:
+
+- An inserted or modified row becomes unmodified.
+- A deleted row becomes `cusDeletedApplied`, except, without `UseExecuteBlock`, when `poRefreshAfterDelete` is set and `RefreshSQL` still returns the row (it keeps `cusDeleted`), and when `DeleteSQL` is `No Action` (the row keeps `cusDeleted` and the delete update objects do not run).
+
+`ApplyUpdatesToDatabase` leaves the statuses as they were, so the rows stay pending until `CommitUpdatesToCache`. It remembers which rows it applied; `CommitUpdatesToCache` gives those rows the status above and leaves the others pending: skipped rows, rows that were not reached, and rows posted, deleted, or reverted after `ApplyUpdatesToDatabase`. Under the conditions of the savepoint above, it runs all its rows under one savepoint: when a row fails, everything it applied is rolled back and no row is remembered, so the database matches the statuses. A `Post` or `Delete` with `CachedUpdates` and `AutoCommit` calls `ApplyUpdatesToDatabase`, commits once, and then calls `CommitUpdatesToCache`, so a skipped row stays pending. [TFIBDatabase.ApplyUpdates](TFIBDatabase.md) does the same for several datasets.
 
 With `UseExecuteBlock`, the code behaves as follows:
 
 - The batch holds statements made by `GenerateSQLTextNoParams` from `UpdateTableName` and `KeyFields`. `InsertSQL`, `UpdateSQL`, `DeleteSQL`, and the update objects are not used, and no `AutoCommit` commit happens per row.
 - A batch is sent with `ExecSQLImmediate` when the next statement does not fit, and once at the end. A batch holds at most 255 statements.
 - `AfterUpdateRecord` runs when a row is added to the batch, before the batch is sent.
-- When a batch that is sent while a row is added fails, `OnUpdateError` is called with the `UpdateKind` of the row being added. If it leaves `uaFail`, the error is raised again inside the row loop and `OnUpdateError` is called a second time for the same error; `uaApply` or `uaRetry` there runs the row again. The batch sent at the end uses the kind of the last row.
-- After a batch is sent, the rows registered in it become unmodified (never `cusDeletedApplied`). The registration is also done after `OnUpdateError` chose `uaSkip` for the batch, so skipped rows are marked unmodified too. A delete statement that fits in the current batch is not registered, so its row keeps `cusDeleted`.
+- When a batch fails, `OnUpdateError` is called once, with the `UpdateKind` of the row being added (the last row for the batch sent at the end). `uaApply` and `uaRetry` send the batch again; `uaApplied` counts its rows as applied; `uaSkip` leaves them pending.
+- The rows of a batch get their applied status after the batch is sent. A row without changes (`UpdateOnlyModifiedFields`) adds no statement and counts as applied.
 
 | Name | Description |
 |------|-------------|
 | `ApplyUpdates` | Send the cached changes as described above. Same as `ApplyUpdatesToDatabase(False)`. |
-| `ApplyUpdatesToDatabase(DontChangeCacheFlags)` | The same loop. With `DontChangeCacheFlags` `True` (the default) the rows keep their cached status and `UpdatesPending` stays `True`. Call `CommitUpdatesToCache` after the transaction commits. |
-| `CommitUpdatesToCache` | Clear the cached update status: inserted and modified rows become unmodified, deleted rows become `cusDeletedApplied`. `UpdatesPending` becomes `False`. |
-
-With `AutoCommit` and `CachedUpdates`, each `Post` and `Delete` runs `ApplyUpdatesToDatabase`, commits the update transaction, and runs `CommitUpdatesToCache`. The last call is made also when `OnUpdateError` chose `uaSkip`, so skipped rows are then marked applied and `UpdatesPending` is `False`.
+| `ApplyUpdatesToDatabase(DontChangeCacheFlags)` | The same loop. With `DontChangeCacheFlags` `True` (the default) the rows keep their cached status and stay pending. Call `CommitUpdatesToCache` after the transaction commits. |
+| `CommitUpdatesToCache` | Mark as applied the rows that the last `ApplyUpdatesToDatabase` applied: inserted and modified rows become unmodified, deleted rows become `cusDeletedApplied`. The other pending rows stay pending. |
 
 ## Types
 
@@ -436,7 +434,7 @@ With `AutoCommit` and `CachedUpdates`, each `Post` and `Delete` runs `ApplyUpdat
 | `DefaultFields` | `Boolean` | Delphi 2009 to XE5: `True` when the field list is generated and not defined in the form. Unlike the `TDataSet` flag, it is correct also while the dataset is inactive. On XE6 and later the deprecated `TDataSet.DefaultFields` gives the same result; use `Fields.LifeCycles`. |
 | `Prepared` | `Boolean` | `True` after `Prepare`. |
 | `StatementType` | `TFIBSQLTypes` | Type of the `SelectSQL` statement as reported by the server. |
-| `UpdatesPending` | `Boolean` | `True` when cached updates are waiting. |
+| `UpdatesPending` | `Boolean` | `True` when cached updates are waiting: `CountUpdatesPending` is above zero. |
 | `AllRecordCount` | `Integer` | Row count from the server count query of `psAskRecordCount`; `0` when the option is off. Inserted rows increase it. |
 | `HasUncommitedChanges` | `Boolean` | `True` after the dataset sent a change to the server, until the update transaction ends or the `SelectSQL` text changes. |
 | `HaveRollbackedChanges` | `Boolean` | `True` after the update transaction was rolled back with uncommitted changes of this dataset. Cleared when the `SelectSQL` text changes and when the dataset closes. |
@@ -740,7 +738,7 @@ The events `BeforeOpen`, `AfterOpen`, `BeforeClose`, `AfterClose`, `BeforeInsert
 | Name | Description |
 |------|-------------|
 | `AddedFilterRecord(DataSet, Accept)` | Virtual and empty. Called last when a row passes `Filter` and `OnFilterRecord`, only when `Filtered` is `True`; set `Accept` to `False` to hide the row. |
-| `ClearModifiedFlags(Kind, NeedRefreshFields)` | Set the cached status of all rows. `Kind` `0` is `CommitUpdatesToCache`; `1` makes every row that is not unmodified or `cusDeletedApplied` unmodified (used by `poProtectedEdit`). |
+| `ClearModifiedFlags(Kind, NeedRefreshFields)` | Set the cached status of all rows without sending anything. `Kind` `0` marks every pending row applied (inserted and modified rows become unmodified, deleted rows `cusDeletedApplied`); `1` makes every row that is not unmodified or `cusDeletedApplied` unmodified (used by `poProtectedEdit`). |
 | `InternalDeleteRecord(Qry, Buff)` | Override. Runs the delete update objects and `DeleteSQL`, then applies `poRefreshAfterDelete` and `AutoCommit`. Returns at once when `DeleteSQL` is `No Action`. |
 | `InternalPostRecord(Qry, Buff)` | Override. Runs the update objects and the insert or update statement, applies `poRefreshAfterPost`, and commits with `AutoCommit` when `CachedUpdates` is off. |
 | `DoOnApplyDefaultValue(Field, Applied)` | Dynamic. Raises the containers' events and `OnApplyDefaultValue`. |
@@ -752,9 +750,9 @@ These three events are raised only by `ApplyUpdates`, once for each pending row.
 
 | Name | Description |
 |------|-------------|
-| `AfterUpdateRecord` | Called after a row was sent (not after `uaApplied`, `uaSkip`, `uaFail`, or `uaAbort` from `OnUpdateRecord`). Setting `Resume` to `False` ends `ApplyUpdates` with a silent `EAbort`. Rows after it are not sent, and an unsent `EXECUTE BLOCK` batch is dropped. |
-| `OnUpdateError` | Called when sending a row, the `OnUpdateRecord` or `AfterUpdateRecord` handler, or an `EXECUTE BLOCK` batch raises `EFIBError`. `UpdateAction` is `uaFail` on entry. `uaFail` re-raises the error, and `uaAbort` raises `EAbort` with the message of the error. `uaSkip` leaves the row pending. `uaApply` and `uaRetry` send the row again. `uaApplied` counts the row as done. |
-| `OnUpdateRecord` | Called for each pending row before it is sent. `UpdateAction` is `uaFail` before each call. Set it to `uaApply` to let the dataset run its statements (also the action when no handler is set), `uaApplied` or `uaSkip` to send nothing, or `uaRetry` to call the event again. `uaFail` and `uaAbort` send nothing and raise no error. |
+| `AfterUpdateRecord` | Called after the dataset ran the statements of a row (not when `OnUpdateRecord` returned another action than `uaApply`). Setting `Resume` to `False` ends `ApplyUpdates` with a silent `EAbort`. Rows after it are not sent, and an unsent `EXECUTE BLOCK` batch is dropped. |
+| `OnUpdateError` | Called when sending a row, the `OnUpdateRecord` or `AfterUpdateRecord` handler, or an `EXECUTE BLOCK` batch raises `EFIBError`, also when `OnUpdateRecord` left `uaFail`. `UpdateAction` is `uaFail` on entry. `uaFail` re-raises the error, and `uaAbort` raises `EAbort` with the message of the error. `uaSkip` leaves the row pending. `uaApply` runs the statements of the dataset for the row, `uaRetry` starts the row again with `OnUpdateRecord`. `uaApplied` marks the row applied. |
+| `OnUpdateRecord` | Called for each pending row before it is sent. `UpdateAction` is `uaFail` before each call and must be changed: `uaApply` lets the dataset run its statements (also the action when no handler is set), `uaApplied` marks the row applied after the handler sent it, `uaSkip` keeps the row pending, `uaRetry` calls the event again, and `uaAbort` ends `ApplyUpdates` with a silent `EAbort`. Leaving `uaFail` raises `EFIBClientError`. |
 
 ### Connection and transactions
 

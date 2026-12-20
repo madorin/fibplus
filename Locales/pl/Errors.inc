@@ -125,5 +125,6 @@
     '%s: dane wsadowe mają zestaw znaków %s, połączenie zestaw znaków %s',
     'Wartość %s zawiera znak, którego nie ma strona kodowa %d',
     '%s: wersja formatu %d nie jest obsługiwana, maksymalna to %d',
-    'Array %s.%s: ciąg "%s" przekracza dozwoloną liczbę znaków (%d)'
+    'Array %s.%s: ciąg "%s" przekracza dozwoloną liczbę znaków (%d)',
+    '%s: OnUpdateRecord pozostawił UpdateAction jako uaFail, wiersz nie został zapisany'
   );

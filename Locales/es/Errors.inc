@@ -125,5 +125,6 @@
     '%s: los datos del lote tienen el juego de caracteres %s, la conexión el juego de caracteres %s',
     'El valor de %s contiene un carácter que la página de códigos %d no tiene',
     '%s: la versión %d del formato no es compatible, la máxima es %d',
-    'Array %s.%s: la cadena "%s" tiene más de %d caracteres'
+    'Array %s.%s: la cadena "%s" tiene más de %d caracteres',
+    '%s: OnUpdateRecord dejó UpdateAction en uaFail, la fila no se aplicó'
   );

@@ -223,7 +223,9 @@ end;
 
 Three events control `ApplyUpdates`: `OnUpdateRecord`, `OnUpdateError`, and `AfterUpdateRecord`. `OnUpdateRecord` is called for each pending row before the dataset sends it, so you can send the row yourself. `OnUpdateError` is called when sending raises `EFIBError`, and lets you fail, abort, skip, or retry the row. The actions and their effects are in [Applying cached updates](../reference/TFIBDataSet.md#applying-cached-updates); the event signatures are in [Updates](../reference/TFIBDataSet.md#updates).
 
-A row that `OnUpdateRecord` handled itself keeps its cached status, so it stays pending: the next `ApplyUpdates` calls the handler for it again. Call `CommitUpdatesToCache` after the transaction commits; it marks all pending rows as applied without sending anything. `UpdatesPending` can be `False` while such rows are still pending.
+`OnUpdateRecord` must decide every row: set `UpdateAction` to `uaApply` to let the dataset send it, `uaApplied` when the handler sent it itself (the row is marked as applied), or `uaSkip` to keep it pending. A handler that leaves `uaFail` makes `ApplyUpdates` raise an error for the row. `UpdatesPending` is `True` while any row is pending, also a skipped one.
+
+`ApplyUpdatesToDatabase` sends the rows but leaves them pending, for a commit that you control: call `CommitUpdatesToCache` after the transaction commits. It marks as applied only the rows that `ApplyUpdatesToDatabase` sent; skipped rows and rows changed again in between stay pending.
 
 With `AutoCommit` and `CachedUpdates` both on, each `Post` and each `Delete` is applied and committed at once, so changes do not stay in the cache.
 

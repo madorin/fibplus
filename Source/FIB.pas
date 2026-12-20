@@ -197,7 +197,8 @@ type
     feBatchCharsetMismatch,
     feCantTransliterateParam,
     feFormatVersionNotSupported,
-    feArrayStringTooManyChars
+    feArrayStringTooManyChars,
+    feUpdateRecordNotApplied
   );
 
   TFIBStatusVector = array [0 .. 19] of ISC_STATUS;

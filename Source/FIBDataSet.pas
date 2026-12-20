@@ -101,7 +101,7 @@ type
   TFIBRecordData = packed record
     rdRecordNumber: Long;
     rdBookmarkFlag: TBookmarkFlag;
-    rdFlags: Byte; // 3 bit - TFIBCachedUpdateStatus, bit 7 - calculated fields cached
+    rdFlags: Byte; // 3 bit - TFIBCachedUpdateStatus, bit 3 - applied, not committed to the cache, bit 7 - calculated fields cached
     rdFields: array [1 .. 1] of TFIBFieldData;
   end;
 
@@ -622,7 +622,6 @@ type
     FBeforeEndUpdTr: TFIBEndTransactionEvent;
     FAfterEndUpdTr: TFIBEndTransactionEvent;
 
-    FUpdatesPending: Boolean;
     FUpdateRecordTypes: TFIBUpdateRecordTypes;
     FUniDirectional: Boolean;
     FOnGetRecordError: TDataSetErrorEvent;
@@ -803,7 +802,12 @@ type
     function InternalRefreshRow(Qry: TFIBQuery; Buff: TRecordBuffer): Boolean;
     function RefreshAppliedRow(Buff: TRecordBuffer): Boolean;
     procedure InternalRevertRecord(RecordNumber: Integer; WithUnInserted: Boolean);
+    function GetUpdatesPending: Boolean;
+    function CachedFlags(RecordNumber: Integer): PByte;
     function CachedStatus(RecordNumber: Integer): TFIBCachedUpdateStatus;
+    // A pending row that is in the database: unmodified, a deleted one cusDeletedApplied
+    procedure SetCachedRowApplied(RecordNumber: Integer);
+    procedure ClearAppliedMarks;
     // Counts the rows whose cached status says that they wait
     procedure CountCachedUpdates;
     function IsVisibleStat(Buffer: TRecordBuffer): Boolean;
@@ -990,7 +994,7 @@ type
     property QSelect: TFIBQuery read FQSelect;
     property QUpdate: TFIBQuery read FQUpdate;
     property StatementType: TFIBSQLTypes read GetStatementType;
-    property UpdatesPending: Boolean read FUpdatesPending;
+    property UpdatesPending: Boolean read GetUpdatesPending;
 
     property BufferChunks: Integer read GetBufferChunks write SetBufferChunks;
 
@@ -1779,6 +1783,8 @@ uses
 const
   DiffSizesRecData = SizeOf(TFIBRecordData) - SizeOf(TFIBSavedRecordData);
   LocateParamPrefix = 'LOCATE_';
+  // rdFlags: a row ApplyUpdatesToDatabase wrote, waiting for CommitUpdatesToCache
+  cfAppliedToDatabase = $08;
 
 type
   THackField = class(TField);
@@ -4872,12 +4878,11 @@ begin
   try
     if State in [dsEdit, dsInsert] then
       Cancel;
-    if not FUpdatesPending or not FCachedUpdates then
+    if (FCountUpdatesPending = 0) or not FCachedUpdates then
       Exit;
     for i := 0 to Pred(FRecordCount) do
       InternalRevertRecord(i, false);
     FCountUpdatesPending := 0;
-    FUpdatesPending := false;
     RefreshFilters;
     if Assigned(FRecordsCache) then
       FRecordsCache.ClearLog;
@@ -6006,12 +6011,45 @@ begin
   end;
 end;
 
-// The status of a record as stored in the cache, without the changes of the active buffer
-function TFIBCustomDataSet.CachedStatus(RecordNumber: Integer): TFIBCachedUpdateStatus;
+function TFIBCustomDataSet.GetUpdatesPending: Boolean;
+begin
+  Result := FCountUpdatesPending > 0;
+end;
+
+// The flags of a record as stored in the cache, without the changes of the active buffer
+function TFIBCustomDataSet.CachedFlags(RecordNumber: Integer): PByte;
 begin
   if FUniDirectional or (FCacheModelOptions.CacheModelKind = cmkLimitedBufferSize) then
     RecordNumber := RecordNumber mod FCacheModelOptions.FBufferChunks;
-  Result := TFIBCachedUpdateStatus(PFIBSavedRecordData(FRecordsCache.pRecBuff(RecordNumber + 1))^.rdFlags and 7);
+  Result := @PFIBSavedRecordData(FRecordsCache.pRecBuff(RecordNumber + 1))^.rdFlags;
+end;
+
+function TFIBCustomDataSet.CachedStatus(RecordNumber: Integer): TFIBCachedUpdateStatus;
+begin
+  Result := TFIBCachedUpdateStatus(CachedFlags(RecordNumber)^ and 7);
+end;
+
+procedure TFIBCustomDataSet.SetCachedRowApplied(RecordNumber: Integer);
+var
+  Flags: PByte;
+begin
+  Flags := CachedFlags(RecordNumber);
+  case TFIBCachedUpdateStatus(Flags^ and 7) of
+    cusModified, cusInserted: Flags^ := Byte(cusUnmodified);
+    cusDeleted: Flags^ := Byte(cusDeletedApplied);
+  end;
+end;
+
+procedure TFIBCustomDataSet.ClearAppliedMarks;
+var
+  i: Integer;
+  Flags: PByte;
+begin
+  for i := 0 to FRecordCount - 1 do
+  begin
+    Flags := CachedFlags(i);
+    Flags^ := Flags^ and not cfAppliedToDatabase;
+  end;
 end;
 
 procedure TFIBCustomDataSet.CountCachedUpdates;
@@ -6304,7 +6342,6 @@ begin
         end;
       if OldStatus in [cusModified, cusInserted, cusDeleted] then
         Dec(FCountUpdatesPending);
-      FUpdatesPending := FCountUpdatesPending > 0
     end;
 end;
 
@@ -6925,7 +6962,6 @@ begin
           Exit;
       end;
       Dec(FDeletedRecords);
-      FUpdatesPending := FCountUpdatesPending > 0;
 
       WriteRecordCache(rdRecordNumber, TRecordBuffer(Buff));
     end;
@@ -8185,7 +8221,6 @@ begin
       FAutoUpdateOptions.Modified := False
     end;
 
-  FUpdatesPending := False;
   FCountUpdatesPending := 0;
 
   //
@@ -10480,7 +10515,6 @@ begin
             WriteRecordCache(PFIBRecordData(Buff)^.rdRecordNumber, Buff);
           end;
         Inc(FDeletedRecords);
-        FUpdatesPending := FCountUpdatesPending > 0;
       end
     else
       FIBError(feCannotDelete, [CmpFullName(Self)]);
@@ -11431,7 +11465,6 @@ begin
     end;
   ChangeScreenCursor(iCurScreenState);
   try
-    FUpdatesPending := False;
     FCountUpdatesPending := 0;
     if FQSelect.MacroChanged then
       SQLChanging(QSelect);
@@ -11644,6 +11677,8 @@ begin
           begin
             if not(drsInCacheRefresh in FRunState) then
               begin
+                // the new values are not in the database yet
+                rdFlags := rdFlags and not cfAppliedToDatabase;
                 case TFIBCachedUpdateStatus(rdFlags and 7) of
                   cusUnmodified:
                     begin
@@ -11698,7 +11733,6 @@ begin
             FRecordsCache.Insert(FCurrentRecord);
           end;
         WriteRecordCache(PFIBRecordData(Buff)^.rdRecordNumber, Buff);
-        FUpdatesPending := not(drsInCacheRefresh in FRunState);
       end;
     if bInserting then
       begin
@@ -14074,7 +14108,8 @@ begin
         FCountUpdatesPending := 0;
         if FCachedUpdates then
           CountCachedUpdates;
-        FUpdatesPending := FCountUpdatesPending > 0;
+        // an apply that was not committed to the cache marks nothing after the load
+        ClearAppliedMarks;
       end;
       First;
     finally
@@ -14187,7 +14222,6 @@ begin
         WriteRecordCache(i, Buff);
       end;
     end;
-    FUpdatesPending := False;
     FCountUpdatesPending := 0;
   finally
     FreeRecordBuffer(Buff);
@@ -14215,9 +14249,20 @@ begin
   end;
 end;
 
+// The rows that ApplyUpdatesToDatabase wrote become applied; the rows it did not write stay pending
 procedure TFIBCustomDataSet.CommitUpdatesToCache;
+var
+  i: Integer;
 begin
-  ClearModifiedFlags(0);
+  if FRecordsCache = nil then
+    Exit;
+  for i := 0 to Pred(FRecordCount) do
+    if CachedFlags(i)^ and cfAppliedToDatabase <> 0 then
+      SetCachedRowApplied(i);
+  CountCachedUpdates;
+  if (State = dsBrowse) and CachedUpdates then
+    RefreshClientFields;
+  SaveOldBuffer(GetActiveBuf);
 end;
 
 procedure TFIBCustomDataSet.ApplyUpdatesToDatabase(DontChangeCacheFlags: Boolean = True);
@@ -14225,69 +14270,71 @@ var
   i: Integer;
   Buff: TRecordBuffer;
   UpdateKind: TUpdateKind;
-  UpdateAction: TFIBUpdateAction;
   cus: TFIBCachedUpdateStatus;
-  ResumeApply: Boolean;
-  bRecordsSkipped: Boolean;
   RecordsInExecBlock: array of Integer;
   BlockErrorHandled: Boolean;
-  SQL: WideString;
   UseSavepoints: Boolean;
   RunSavepoint, RowSavepoint: string;
   CurrentRow: Integer;
 
-  procedure SaveFlagsForRecordsInExecBlock;
+  // The row is in the database: its final status, or with DontChangeCacheFlags the mark for CommitUpdatesToCache
+  procedure MarkApplied(RecNo: Integer);
   var
-    j: NativeInt;
-  begin
-    for j := 0 to Pred(Length(RecordsInExecBlock)) do
-    begin
-      ReadRecordCache(RecordsInExecBlock[j], Buff, False);
-      PFIBRecordData(Buff)^.rdFlags := Byte(cusUnmodified);
-      WriteRecordCache(RecordsInExecBlock[j], Buff);
-    end;
-  end;
-
-  procedure AddRecordToListInExecBlock;
+    Flags: PByte;
   begin
     if not DontChangeCacheFlags then
+      SetCachedRowApplied(RecNo)
+    else
     begin
-      SetLength(RecordsInExecBlock, Length(RecordsInExecBlock) + 1);
-      RecordsInExecBlock[Length(RecordsInExecBlock) - 1] := i;
+      Flags := CachedFlags(RecNo);
+      if TFIBCachedUpdateStatus(Flags^ and 7) in [cusModified, cusInserted, cusDeleted] then
+        Flags^ := Flags^ or cfAppliedToDatabase;
     end;
   end;
 
-  // the records of a skipped block keep their cached update status
+  procedure MarkBlockApplied;
+  var
+    j: Integer;
+  begin
+    for j := 0 to High(RecordsInExecBlock) do
+      MarkApplied(RecordsInExecBlock[j]);
+    RecordsInExecBlock := nil;
+  end;
+
+  // the records of a skipped block stay pending
   procedure ExecuteBlock;
+  var
+    SQL: WideString;
+    Action: TFIBUpdateAction;
   begin
     FExecBlockStatement.Add('END');
     SQL := FExecBlockStatement.Text;
     FExecBlockStatement.Clear;
-    UpdateAction := uaApply;
-    while (UpdateAction in [uaApply, uaRetry]) do
+    Action := uaApply;
+    while Action in [uaApply, uaRetry] do
       try
         UpdateTransaction.ExecSQLImmediate(SQL);
-        UpdateAction := uaApplied;
+        Action := uaApplied;
       except
         on E: EFIBError do
         begin
-          UpdateAction := uaFail;
+          Action := uaFail;
           if Assigned(FOnUpdateError) then
-            FOnUpdateError(Self, E, UpdateKind, UpdateAction);
-          case UpdateAction of
+            FOnUpdateError(Self, E, UpdateKind, Action);
+          case Action of
             uaFail:
               begin
                 BlockErrorHandled := True;
                 raise;
               end;
             uaAbort: raise EAbort.Create(E.Message);
-            uaSkip: bRecordsSkipped := True;
           end;
         end;
       end;
-    if UpdateAction = uaApplied then
-      SaveFlagsForRecordsInExecBlock;
-    SetLength(RecordsInExecBlock, 0);
+    if Action = uaApplied then
+      MarkBlockApplied
+    else
+      RecordsInExecBlock := nil;
   end;
 
   procedure AddRecordToExecuteBlock(Kind: TFIBSQLKind);
@@ -14297,7 +14344,8 @@ var
       ExecuteBlock;
       AddStatementToExecuteBlock(Kind);
     end;
-    AddRecordToListInExecBlock;
+    SetLength(RecordsInExecBlock, Length(RecordsInExecBlock) + 1);
+    RecordsInExecBlock[High(RecordsInExecBlock)] := i;
   end;
 
   function SavepointsSupported: Boolean;
@@ -14362,7 +14410,8 @@ var
     try
       if RunSavepoint <> '' then
       begin
-        // DontChangeCacheFlags: every row stays pending, so nothing of the run stays in the database
+        // DontChangeCacheFlags: nothing of the run stays in the database, no row is marked applied
+        ClearAppliedMarks;
         UpdateTransaction.RollBackToSavePoint(RunSavepoint);
         UpdateTransaction.ReleaseSavePoint(RunSavepoint);
         if CurrentRow >= 0 then
@@ -14385,6 +14434,108 @@ var
     RowSavepoint := '';
   end;
 
+  // The dataset statements; without UseExecuteBlock they leave the final status in the cache
+  procedure RunStatements;
+  begin
+    case cus of
+      cusModified:
+        if CanEdit then
+          if FAutoUpdateOptions.UseExecuteBlock then
+            AddRecordToExecuteBlock(skModify)
+          else
+          begin
+            AutoGenerateSQLText(dsEdit);
+            InternalPostRecord(FQUpdate, Buff);
+          end;
+      cusInserted:
+        if CanInsert then
+          if FAutoUpdateOptions.UseExecuteBlock then
+            AddRecordToExecuteBlock(FIBDataSet.skInsert)
+          else
+          begin
+            AutoGenerateSQLText(dsInsert);
+            InternalPostRecord(FQInsert, Buff);
+          end;
+      cusDeleted:
+        if CanDelete then
+          if FAutoUpdateOptions.UseExecuteBlock then
+            AddRecordToExecuteBlock(FIBDataSet.skDelete)
+          else
+            InternalDeleteRecord(FQDelete, Buff);
+    end;
+    // a row left pending was not written (No Action, a deleted row that RefreshSQL still returns)
+    if DontChangeCacheFlags and not FAutoUpdateOptions.UseExecuteBlock and
+      not (CachedStatus(i) in [cusModified, cusInserted, cusDeleted]) then
+    begin
+      CachedFlags(i)^ := Byte(cus);
+      MarkApplied(i);
+    end;
+  end;
+
+  // Ends with uaApplied or uaSkip; uaFail and uaAbort raise
+  procedure ApplyRow;
+  var
+    Action: TFIBUpdateAction;
+    Applied, ResumeApply: Boolean;
+  begin
+    Action := uaRetry;
+    Applied := False;
+    repeat
+      try
+        FTypeDispositionField := dfRRecNumber;
+        FInspectRecNo := i;
+        if Action = uaRetry then
+        begin
+          Action := uaApply;
+          if Assigned(FOnUpdateRecord) then
+            repeat
+              Action := uaFail;
+              FOnUpdateRecord(Self, UpdateKind, Action);
+            until Action <> uaRetry;
+        end;
+        case Action of
+          uaApply:
+            begin
+              RunStatements;
+              FinishRow;
+              Applied := True;
+              Action := uaApplied;
+              if Assigned(FAfterUpdateRecord) then
+              begin
+                ResumeApply := True;
+                FAfterUpdateRecord(Self, UpdateKind, ResumeApply);
+                if not ResumeApply then
+                  Abort;
+              end;
+            end;
+          uaApplied: MarkApplied(i);
+          uaFail: FIBError(feUpdateRecordNotApplied, [CmpFullName(Self)]);
+          uaAbort: Abort;
+        end;
+      except
+        on E: EFIBError do
+        begin
+          // a failed block was already reported to OnUpdateError
+          if BlockErrorHandled then
+            raise;
+          RollBackRow;
+          Action := uaFail;
+          if Assigned(FOnUpdateError) then
+            FOnUpdateError(Self, E, UpdateKind, Action);
+          case Action of
+            uaFail: raise;
+            uaAbort: raise EAbort.Create(E.Message);
+          end;
+          // AfterUpdateRecord raised: the row is in the database
+          if Applied then
+            Action := uaApplied
+          else if Action = uaApplied then
+            MarkApplied(i);
+        end;
+      end;
+    until Action in [uaApplied, uaSkip];
+  end;
+
 begin
   if State in [dsEdit, dsInsert] then
     Post;
@@ -14395,6 +14546,9 @@ begin
   RunSavepoint := '';
   RowSavepoint := '';
   CurrentRow := -1;
+  BlockErrorHandled := False;
+  // the marks of a run that was not committed to the cache
+  ClearAppliedMarks;
   Buff := AllocRecordBuffer;
   try
     // Without changing the cache flags a failed run leaves nothing in the database
@@ -14404,147 +14558,22 @@ begin
       UpdateTransaction.SetSavePoint(RunSavepoint);
     end;
     try
-      bRecordsSkipped := False;
-      BlockErrorHandled := False;
       for i := 0 to Pred(FRecordCount) do
       begin
-        ReadRecordCache(i, Buff, False);
-        with PFIBRecordData(Buff)^ do
-        begin
-          if TFIBCachedUpdateStatus(rdFlags and 7) in [cusUnmodified, cusUnInserted, cusDeletedApplied] then
-            Continue;
-          cus := TFIBCachedUpdateStatus(rdFlags and 7);
-          FUpdatesPending := True;
-          case TFIBCachedUpdateStatus(rdFlags and 7) of
-            cusModified: UpdateKind := ukModify;
-            cusInserted: UpdateKind := ukInsert;
-            cusDeleted: UpdateKind := ukDelete;
-          else
-            Continue
-          end;
-          StartRow;
-          try
-            FTypeDispositionField := dfRRecNumber;
-            FInspectRecNo := i;
-            if (Assigned(FOnUpdateRecord)) then
-            begin
-              UpdateAction := uaRetry;
-              while UpdateAction = uaRetry do
-              begin
-                UpdateAction := uaFail;
-                FOnUpdateRecord(Self, UpdateKind, UpdateAction);
-              end
-            end
-            else
-              UpdateAction := uaApply;
-            FTypeDispositionField := dfNormal;
-          except
-            on E: EFIBError do
-            begin
-              RollBackRow;
-              UpdateAction := uaFail;
-              if Assigned(FOnUpdateError) then
-                FOnUpdateError(Self, E, UpdateKind, UpdateAction);
-              FTypeDispositionField := dfNormal;
-              case UpdateAction of
-                uaFail: raise;
-                uaAbort: raise EAbort.Create(E.Message);
-              end;
-              case UpdateAction of
-                uaFail: FIBError(feUserAbort, [nil]);
-                uaAbort:
-                  raise EAbort.Create(Format(SFIBErrorAbortUpdates, [iifStr(Self.Owner <> nil, Self.Owner.Name + '.', ''),
-                    Self.Name]));
-                uaSkip: bRecordsSkipped := True
-              end;
-            end;
-          end;
-
-          while (UpdateAction in [uaApply, uaRetry]) do
-          begin
-            try
-              FTypeDispositionField := dfRRecNumber;
-              FInspectRecNo := i;
-              case TFIBCachedUpdateStatus(rdFlags and 7) of
-                cusModified:
-                  if CanEdit then
-                  begin
-                    if FAutoUpdateOptions.UseExecuteBlock then
-                    begin
-                      AddRecordToExecuteBlock(skModify);
-                    end
-                    else
-                    begin
-                      AutoGenerateSQLText(dsEdit);
-                      InternalPostRecord(FQUpdate, Buff);
-                    end;
-                  end;
-                cusInserted:
-                  if CanInsert then
-                  begin
-                    if FAutoUpdateOptions.UseExecuteBlock then
-                    begin
-                      AddRecordToExecuteBlock(FIBDataSet.skInsert)
-                    end
-                    else
-                    begin
-                      AutoGenerateSQLText(dsInsert);
-                      InternalPostRecord(FQInsert, Buff);
-                    end
-                  end;
-                cusDeleted:
-                  if CanDelete then
-                    if FAutoUpdateOptions.UseExecuteBlock then
-                    begin
-                      AddRecordToExecuteBlock(FIBDataSet.skDelete);
-                    end
-                    else
-                    begin
-                      InternalDeleteRecord(FQDelete, Buff);
-                    end
-              end;
-              if DontChangeCacheFlags and not FAutoUpdateOptions.UseExecuteBlock then
-              begin
-                // Restore CU status
-                rdFlags := Byte(cus);
-                WriteRecordCache(i, Buff);
-              end;
-              FinishRow;
-              UpdateAction := uaApplied;
-
-              if Assigned(FAfterUpdateRecord) then
-              begin
-                ResumeApply := True;
-                FAfterUpdateRecord(Self, UpdateKind, ResumeApply);
-                if not ResumeApply then
-                  Abort;
-              end;
-
-            except
-              (*
-                * If there is an exception, then allow the user
-                * to intervene (decide what to do about it).
-              *)
-              on E: EFIBError do
-              begin
-                // a failed block was already reported to OnUpdateError
-                if BlockErrorHandled then
-                  raise;
-                RollBackRow;
-                UpdateAction := uaFail;
-                if Assigned(FOnUpdateError) then
-                  FOnUpdateError(Self, E, UpdateKind, UpdateAction);
-                case UpdateAction of
-                  uaFail: raise;
-                  uaAbort: raise EAbort.Create(E.Message);
-                  uaSkip: bRecordsSkipped := True;
-                end;
-              end;
-            end;
-          end;
-          FinishRow;
+        cus := CachedStatus(i);
+        case cus of
+          cusModified: UpdateKind := ukModify;
+          cusInserted: UpdateKind := ukInsert;
+          cusDeleted: UpdateKind := ukDelete;
+        else
+          Continue
         end;
+        ReadRecordCache(i, Buff, False);
+        StartRow;
+        ApplyRow;
+        FinishRow;
       end;
+      FTypeDispositionField := dfNormal;
 
       // more than the EXECUTE BLOCK line: records without changes add no statement
       if FAutoUpdateOptions.UseExecuteBlock and (FExecBlockStatement <> nil) then
@@ -14553,18 +14582,14 @@ begin
         else
         begin
           FExecBlockStatement.Clear;
-          SaveFlagsForRecordsInExecBlock;
+          MarkBlockApplied;
         end;
-
-      // with DontChangeCacheFlags the rows stay pending until CommitUpdatesToCache
-      if not DontChangeCacheFlags then
-        FUpdatesPending := bRecordsSkipped;
     except
       UndoFailedRun;
       CountCachedUpdates;
       raise;
     end;
-    // the applied rows no longer wait
+    // with DontChangeCacheFlags the applied rows stay pending until CommitUpdatesToCache
     CountCachedUpdates;
     // Skipped records stay cached, the applied ones are committed
     if FAutoCommit then
