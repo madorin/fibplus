@@ -25,6 +25,21 @@
 - `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks with
   Delphi 2009 and later: the value went through an `AnsiString`
   ([#119](https://github.com/madorin/fibplus/pull/119)).
+- `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
+  `TFIBInputDelimitedFile`, although the rows were written or read
+  ([#129](https://github.com/madorin/fibplus/pull/129)).
+- Setting `Stop` in a BLOB write callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
+  `OnWriteBlobField`) called address 0 and raised an access violation: `isc_cancel_blob` was
+  never loaded from the client library. A stopped write now cancels the new BLOB and ends with a
+  silent `EAbort`, as `AfterFetchRecord` does with `StopFetching`: the parameter keeps its value,
+  and the row stays in edit with its old BLOB, so `Post` can be called again. A write that fails
+  restores the value of a filtered BLOB and cancels the new BLOB. `LoadFromFile` and `FileToBlob`
+  no longer call the callback a second time after the last segment
+  ([#115](https://github.com/madorin/fibplus/pull/115)).
+- `IIbClientLibrary.isc_blob_lookup_desc`, `isc_blob_set_desc`, `isc_add_user`,
+  `isc_delete_user` and `isc_modify_user` called address 0: they were never loaded. They are
+  loaded now when the client library has them, and raise an exception otherwise, as
+  `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are loaded now too.
 
 #### Schema cache
 

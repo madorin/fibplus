@@ -1075,6 +1075,8 @@ function TIBClientLibrary.isc_blob_lookup_desc(status_vector: PISC_STATUS;
   table_name, column_name: PAnsiChar; descriptor: PISC_BLOB_DESC;
   global: PUChar): ISC_STATUS;
 begin
+  if not Assigned(Fisc_blob_lookup_desc) then
+    raise EAPICallException.Create(Format(SCantFindApiProc, ['isc_blob_lookup_desc', FLibraryName]));
   BeginCall;
   try
     Result := Fisc_blob_lookup_desc(status_vector, db_handle, trans_handle, table_name, column_name, descriptor, global)
@@ -1087,6 +1089,8 @@ function TIBClientLibrary.isc_blob_set_desc(status_vector: PISC_STATUS;
   table_name, column_name: PAnsiChar; subtype, charset, segment_size: Short;
   descriptor: PISC_BLOB_DESC): ISC_STATUS;
 begin
+  if not Assigned(Fisc_blob_set_desc) then
+    raise EAPICallException.Create(Format(SCantFindApiProc, ['isc_blob_set_desc', FLibraryName]));
   BeginCall;
   try
     Result := Fisc_blob_set_desc(status_vector, table_name, column_name, subtype, charset, segment_size, descriptor)
@@ -1325,6 +1329,8 @@ end;
 
 function TIBClientLibrary.isc_add_user(status_vector: PISC_STATUS; user_sec_data: PUserSecData): ISC_STATUS;
 begin
+  if not Assigned(Fisc_add_user) then
+    raise EAPICallException.Create(Format(SCantFindApiProc, ['isc_add_user', FLibraryName]));
   BeginCall;
   try
     Result := Fisc_add_user(status_vector, user_sec_data)
@@ -1335,6 +1341,8 @@ end;
 
 function TIBClientLibrary.isc_delete_user(status_vector: PISC_STATUS; user_sec_data: PUserSecData): ISC_STATUS;
 begin
+  if not Assigned(Fisc_delete_user) then
+    raise EAPICallException.Create(Format(SCantFindApiProc, ['isc_delete_user', FLibraryName]));
   BeginCall;
   try
     Result := Fisc_delete_user(status_vector, user_sec_data)
@@ -1345,6 +1353,8 @@ end;
 
 function TIBClientLibrary.isc_modify_user(status_vector: PISC_STATUS; user_sec_data: PUserSecData): ISC_STATUS;
 begin
+  if not Assigned(Fisc_modify_user) then
+    raise EAPICallException.Create(Format(SCantFindApiProc, ['isc_modify_user', FLibraryName]));
   BeginCall;
   try
     Result := Fisc_modify_user(status_vector, user_sec_data)
@@ -1920,6 +1930,15 @@ begin
     Fisc_blob_info := GetProcAddr('isc_blob_info');
     Fisc_open_blob2 := GetProcAddr('isc_open_blob2');
     Fisc_close_blob := GetProcAddr('isc_close_blob');
+    Fisc_cancel_blob := GetProcAddr('isc_cancel_blob');
+    // optional entries, their wrappers raise when the client lacks them
+    Fisc_blob_lookup_desc := TryGetProcAddr('isc_blob_lookup_desc');
+    Fisc_blob_set_desc := TryGetProcAddr('isc_blob_set_desc');
+    Fisc_array_lookup_desc := TryGetProcAddr('isc_array_lookup_desc');
+    Fisc_array_set_desc := TryGetProcAddr('isc_array_set_desc');
+    Fisc_add_user := TryGetProcAddr('isc_add_user');
+    Fisc_delete_user := TryGetProcAddr('isc_delete_user');
+    Fisc_modify_user := TryGetProcAddr('isc_modify_user');
     Fisc_get_segment := GetProcAddr('isc_get_segment');
     Fisc_put_segment := GetProcAddr('isc_put_segment');
     Fisc_create_blob2 := GetProcAddr('isc_create_blob2');

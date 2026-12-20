@@ -124,6 +124,7 @@ type
     function GetRecKeyValuesAsStr: string;
     // InternalSetCharSet, else the attachment charset
     function BlobCodePage: Word;
+    procedure DiscardNewBlob(const OldBlobID: TISC_QUAD);
   protected
     procedure Load(CallBack: TCallBackBlobReadWrite); override;
     procedure Store(CallBack: TCallBackBlobReadWrite); override;
@@ -629,10 +630,12 @@ begin
 
     if Stop then
     begin
-      ClientLibrary.isc_cancel_blob(StatusVector, hBlobHandle);
-      Exit;
+      // the BLOB is discarded and the operation ends with a silent EAbort
+      if ClientLibrary.isc_cancel_blob(StatusVector, hBlobHandle) > 0 then
+        IBError(ClientLibrary, nil);
+      hBlobHandle^ := nil;
+      Abort;
     end;
-
   end;
 end;
 
@@ -1095,28 +1098,43 @@ procedure TFIBBlobStream.Store(CallBack: TCallBackBlobReadWrite);
 var
   Temp: PAnsiChar;
   SizeBeforeFilter: Integer;
-  Filtered: Boolean;
+  OldBlobID: TISC_QUAD;
 begin
+  OldBlobID := FBlobID;
   Call(FDatabase.ClientLibrary.isc_create_blob2(StatusVector, DBHandle,
     UpdateTRHandle, @FBlobHandle, @FBlobID, 0, nil), True);
-  Filtered := ExistBlobFilter(Database, FBlobSubType);
-  SizeBeforeFilter := FDataSize;
-  Temp := nil;
-  if Filtered then
-  begin
-    // the filtered value is written, the buffer keeps the original one
-    ReallocMem(Temp, FDataSize);
-    Move(FBuffer[0], Temp[0], FDataSize);
-    IBFilterBuffer(Database, FBuffer, FDataSize, FBlobSubType, True);
+  try
+    if ExistBlobFilter(Database, FBlobSubType) then
+    begin
+      // the filtered value is written, the buffer keeps the original one
+      SizeBeforeFilter := FDataSize;
+      GetMem(Temp, FDataSize);
+      Move(FBuffer[0], Temp[0], FDataSize);
+      try
+        IBFilterBuffer(Database, FBuffer, FDataSize, FBlobSubType, True);
+        FIBMiscellaneous.WriteBlob(FDatabase.ClientLibrary, @FBlobHandle, FBuffer, FDataSize, CallBack);
+      finally
+        FreeMem(FBuffer);
+        FBuffer := Temp;
+        FDataSize := SizeBeforeFilter;
+      end;
+    end
+    else
+      FIBMiscellaneous.WriteBlob(FDatabase.ClientLibrary, @FBlobHandle, FBuffer, FDataSize, CallBack);
+    Call(FDatabase.ClientLibrary.isc_close_blob(StatusVector, @FBlobHandle), True);
+  except
+    DiscardNewBlob(OldBlobID);
+    raise;
   end;
-  FIBMiscellaneous.WriteBlob(FDatabase.ClientLibrary, @FBlobHandle, FBuffer, FDataSize, CallBack);
-  Call(FDatabase.ClientLibrary.isc_close_blob(StatusVector, @FBlobHandle), True);
-  if Filtered then
-  begin
-    FDataSize := SizeBeforeFilter;
-    FreeMem(FBuffer);
-    FBuffer := Temp;
-  end;
+end;
+
+// A stopped or failed write leaves no BLOB: the stream keeps the ID it had before
+procedure TFIBBlobStream.DiscardNewBlob(const OldBlobID: TISC_QUAD);
+begin
+  if FBlobHandle <> nil then
+    FDatabase.ClientLibrary.isc_cancel_blob(StatusVector, @FBlobHandle);
+  FBlobHandle := nil;
+  FBlobID := OldBlobID;
 end;
 
 procedure TFIBBlobStream.GetBlobInfo;
@@ -1607,6 +1625,7 @@ var
   seg: Longint;
   Stop: Boolean;
   CurPos: Integer;
+  OldBlobID: TISC_QUAD;
 begin
   // For big blob fields
   Result.gds_quad_high := 0;
@@ -1616,27 +1635,30 @@ begin
     EnsureInitialized(CallBack);
 
     f := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
-    SetSize(DefaultBlobSegmentSize);
-    seg := DefaultBlobSegmentSize;
     try
+      SetSize(DefaultBlobSegmentSize);
+      OldBlobID := FBlobID;
       Call(FDatabase.ClientLibrary.isc_create_blob2(StatusVector, DBHandle,
         UpdateTRHandle, @FBlobHandle, @FBlobID, 0, nil), True);
-      CurPos := 0;
-      Stop := False;
-      while seg <> 0 do
-      begin
-        seg := f.Read(FBuffer^, DefaultBlobSegmentSize);
-        FIBMiscellaneous.WriteBlob(FDatabase.ClientLibrary, @FBlobHandle, FBuffer, seg, nil);
-        Inc(CurPos, seg);
-        if Assigned(CallBack) then
-          CallBack(f.Size, CurPos, Stop);
-        if Stop then
-          Break;
-      end;
-      if Stop then
-        Call(FDatabase.ClientLibrary.isc_cancel_blob(StatusVector, @FBlobHandle), True)
-      else
+      try
+        CurPos := 0;
+        Stop := False;
+        repeat
+          seg := f.Read(FBuffer^, DefaultBlobSegmentSize);
+          if seg = 0 then
+            Break;
+          FIBMiscellaneous.WriteBlob(FDatabase.ClientLibrary, @FBlobHandle, FBuffer, seg, nil);
+          Inc(CurPos, seg);
+          if Assigned(CallBack) then
+            CallBack(f.Size, CurPos, Stop);
+          if Stop then
+            Abort;
+        until False;
         Call(FDatabase.ClientLibrary.isc_close_blob(StatusVector, @FBlobHandle), True);
+      except
+        DiscardNewBlob(OldBlobID);
+        raise;
+      end;
     finally
       f.Free;
     end;
@@ -1720,6 +1742,7 @@ begin
     // FFile.Write(st[1],Length(st)*SizeOf(Char));
     WriteValue(st[1], Length(st) * SizeOf(Char));
   end;
+  FState := bsFileReady;
 end;
 
 function TFIBOutputDelimitedFile.WriteColumns: Boolean;
@@ -1947,6 +1970,7 @@ begin
       Inc(curcol)
     end;
   end;
+  FState := bsFileReady;
 end;
 
 // TFIBOutputRawFile
