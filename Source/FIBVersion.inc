@@ -15,7 +15,7 @@
 
 FIBMajorVersion = 8;
 FIBMinorVersion = 0;
-FIBPatchVersion = 1;
-FIBVersionNote  = 'Release';
-FIBVersionDate  = '2026-12-01';
+FIBPatchVersion = 2;
+FIBVersionNote  = 'Beta 1';
+FIBVersionDate  = '';
 FIBPalette      = 'FIBPlus';
