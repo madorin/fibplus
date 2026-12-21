@@ -33,6 +33,11 @@
   `BeforeDisconnect` and `AfterDisconnect` run, the transactions end, the datasets close
   ([#125](https://github.com/madorin/fibplus/pull/125),
   [#122](https://github.com/madorin/fibplus/pull/122)).
+- `IndexOfDBConst`, `DBParamByDPB` and `ConnectParams` took a `DBParams` line whose name only
+  starts with the given one: `ConnectParams.Password` read a `password_enc` line, and setting it
+  replaced that line (or deleted it, with `''`); `shutdown` found `shutdown_delay`. The whole name
+  is compared now, with or without `isc_dpb_` on either side, in any case
+  ([#121](https://github.com/madorin/fibplus/pull/121)).
 
 #### Queries and parameters
 

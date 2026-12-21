@@ -1995,18 +1995,18 @@ end;
 
 function TFIBDatabase.IndexOfDBConst(const st: string): Integer;
 var
-  i, pos_of_str: Integer;
+  i: Integer;
+  ParName: string;
 begin
   Result := -1;
-  for i := 0 to DBParams.Count - 1 do
-    begin
-      pos_of_str := PosCI(st, DBParams[i]);
-      if (pos_of_str = 1) or (pos_of_str = Length(DPBPrefix) + 1) then
-        begin
-          Result := i;
-          Break;
-        end;
-    end;
+  ParName := DPBParamName(st);
+  if ParName <> '' then
+    for i := 0 to DBParams.Count - 1 do
+      if DPBParamName(DBParams[i]) = ParName then
+      begin
+        Result := i;
+        Exit;
+      end;
 end;
 
 (*

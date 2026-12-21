@@ -348,6 +348,8 @@ procedure GenerateDPB(sl: TStrings; var DPB: AnsiString; var DPBLength: Short; I
 function DPBUsesUTF8(sl: TStrings; IsFirebird: Boolean): Boolean;
 // Name in DBParams of a DPB code, '' when unknown
 function DPBConstantName(Code: Integer): string;
+// Name of a DBParams line, lowercase, trimmed, without isc_dpb_ ('user_name' for 'isc_dpb_user_name=x')
+function DPBParamName(const Line: string): string;
 // lock_read/lock_write table names in NameCodePage (FIBCharSets, 0 the system code page)
 procedure GenerateTPB(sl: TStrings; var TPB: AnsiString; var TPBLength: Short; IsFB21orMore: Boolean;
   NameCodePage: Word = 0);
@@ -893,28 +895,31 @@ begin
     end;
 end;
 
+function DPBParamName(const Line: string): string;
+var
+  p: Integer;
+begin
+  p := Pos('=', Line);
+  if p > 0 then
+    Result := LowerCase(Trim(Copy(Line, 1, p - 1)))
+  else
+    Result := LowerCase(Trim(Line));
+  if Pos(DPBPrefix, Result) = 1 then
+    Delete(Result, 1, Length(DPBPrefix));
+end;
+
 function DPBUsesUTF8(sl: TStrings; IsFirebird: Boolean): Boolean;
 var
-  i, p: Integer;
-  Name: string;
+  i: Integer;
 begin
   Result := False;
   if IsFirebird then
     for i := 0 to sl.Count - 1 do
-    begin
-      Name := sl[i];
-      p := Pos('=', Name);
-      if p > 0 then
-        SetLength(Name, p - 1);
-      Name := LowerCase(Trim(Name));
-      if Pos(DPBPrefix, Name) = 1 then
-        Delete(Name, 1, Length(DPBPrefix));
-      if Name = 'utf8_filename' then
+      if DPBParamName(sl[i]) = 'utf8_filename' then
       begin
         Result := True;
         Exit;
       end;
-    end;
 end;
 
 (*
