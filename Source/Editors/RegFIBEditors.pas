@@ -58,8 +58,22 @@ type
     property PosInText: Integer read GetPosInText;
   end;
 
+  // Optional for the registered editor: reports each change of the text and of the caret position.
+  // Without it the SQL editor refreshes its status after a key or mouse button is released, and the
+  // script window shows no position.
+  IFIBSQLTextEditorStatus = interface
+    ['{A4714403-973F-41A1-9C01-92043B36519B}']
+    function GetOnStatusChange: TNotifyEvent;
+    procedure SetOnStatusChange(Value: TNotifyEvent);
+    property OnStatusChange: TNotifyEvent read GetOnStatusChange write SetOnStatusChange;
+  end;
+
 procedure RegisterFIBSQLTextEditor(Editor: TClass);
 function GetSQLTextEditor: TClass;
+// False if the editor does not report its changes
+function SetEditorStatusEvent(Editor: TObject; Event: TNotifyEvent): Boolean;
+// Caret position as shown in the status bars, Line:Column from 1
+function CaretPosText(const Editor: IFIBSQLTextEditor): string;
 
 procedure Register;
 
@@ -110,6 +124,20 @@ begin
     Result := SQLTextEditorClass
   else
     Result := TFIBSQLMemo
+end;
+
+function SetEditorStatusEvent(Editor: TObject; Event: TNotifyEvent): Boolean;
+var
+  Status: IFIBSQLTextEditorStatus;
+begin
+  Result := Supports(Editor, IFIBSQLTextEditorStatus, Status);
+  if Result then
+    Status.OnStatusChange := Event;
+end;
+
+function CaretPosText(const Editor: IFIBSQLTextEditor): string;
+begin
+  Result := IntToStr(Editor.CaretY + 1) + ':' + IntToStr(Editor.CaretX + 1);
 end;
 
 procedure Register;

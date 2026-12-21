@@ -6,8 +6,9 @@ uses
   Windows, Classes, FIBSyntaxMemo, RegFIBEditors;
 
 type
-  TFIBSQLSyntaxEditor = class(TMPSyntaxMemo, IFIBSQLTextEditor)
+  TFIBSQLSyntaxEditor = class(TMPSyntaxMemo, IFIBSQLTextEditor, IFIBSQLTextEditorStatus)
   private
+    FOnStatusChange: TNotifyEvent;
     function GetReadOnly: Boolean;
     procedure SetReadOnly(Value: Boolean);
     function GetLines: TStrings;
@@ -25,14 +26,44 @@ type
     procedure ISetProposalItems(ts1, ts2: TStrings);
     function GetBeforePropCall: TFIBBeforeProposalEvent;
     procedure SetBeforePropCall(Event: TFIBBeforeProposalEvent);
-
+    function GetOnStatusChange: TNotifyEvent;
+    procedure SetOnStatusChange(Value: TNotifyEvent);
+  protected
+    procedure DoChange(const ChangedItems: TChangedItems); override;
+  public
+    constructor Create(AOwner: TComponent); override;
   end;
 
 implementation
 
 uses
   IBSQLSyn;
+
 { TFIBSQLSyntaxEditor }
+
+constructor TFIBSQLSyntaxEditor.Create(AOwner: TComponent);
+begin
+  inherited;
+  // The forms show the position in their status bars
+  Options := Options - [smoShowCursorPos];
+end;
+
+procedure TFIBSQLSyntaxEditor.DoChange(const ChangedItems: TChangedItems);
+begin
+  inherited;
+  if Assigned(FOnStatusChange) and (ChangedItems * [ciText, ciSelection] <> []) then
+    FOnStatusChange(Self);
+end;
+
+function TFIBSQLSyntaxEditor.GetOnStatusChange: TNotifyEvent;
+begin
+  Result := FOnStatusChange
+end;
+
+procedure TFIBSQLSyntaxEditor.SetOnStatusChange(Value: TNotifyEvent);
+begin
+  FOnStatusChange := Value
+end;
 
 function TFIBSQLSyntaxEditor.GetCaretX: Integer;
 begin

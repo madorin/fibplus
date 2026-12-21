@@ -267,7 +267,6 @@ begin
           SQLText := FRefreshSQL;
         end;
     end;
-  ModifySQLEdit.ShowEditorStatus
 end;
 
 procedure TFIBDataSetSQLFrame.grSQLKindClick(Sender: TObject);

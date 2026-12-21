@@ -185,8 +185,13 @@ object frmScript: TFIBScriptForm
     Top = 427
     Width = 699
     Height = 21
-    Panels = <>
-    SimplePanel = True
+    Panels = <
+      item
+        Width = 80
+      end
+      item
+        Width = 50
+      end>
   end
   object SaveDialog1: TSaveDialog
     DefaultExt = 'sql'

@@ -238,6 +238,7 @@ type
     fState: TStringsState; // Set of states
     fModified: Boolean; // Text is modified
     fDirectAccess: Boolean; // Direct access to the text
+    fUpdating: Boolean; // Batch update in progress, its final parsing and painting included
     function GetParser(const Row: Integer): TMPSyntaxParser;
     procedure SetModified(const Value: Boolean);
     procedure SetFileName(const Value: string);
@@ -378,8 +379,6 @@ type
   // actions on objects (Strings, Sections), and providing
   // the ability to undo user actions (undo stack support)
 
-  TPosChangeProc = procedure(Pos: TPoint) of object;
-
   TMPSynMemoRange = class(TObject)
   private
     fRichMemo: TMPCustomSyntaxMemo; // Owner
@@ -389,7 +388,6 @@ type
     fSealing: Boolean; // Collapsed mode (sticking, empty selection)
     fMaxUndoDepth: Integer; // Maximum undo stack size
     fUndoStack: TObjectList; // Undo stack
-    fOnSetPosProc: TPosChangeProc;
     function GetLength: Integer;
     function GetPosition: Integer;
     function GetPosInText: Integer;
@@ -637,7 +635,7 @@ type
     function GetOnBeforeBreakPointChangedNotify: TOnBeforeBreakPointChangedNotify;
     function GetBreakPointsPopupMenu: TPopupMenu;
     { Sets }
-    procedure OnChangePos(Pos: TPoint);
+    procedure UpdateCursorPos;
     procedure SetDefColor(const Index: Integer; const Value: TColor);
     procedure SetGutterWidth(const Value: Integer);
     function ScaleToPPI(Value: Integer): Integer;
@@ -716,6 +714,9 @@ type
     procedure HideCaret;
     procedure ShowCaret;
     procedure Change(const ChangedItems: TChangedItems); virtual;
+    procedure FlushChanges;
+    // Called once per batch of changes, when the text is parsed and painted
+    procedure DoChange(const ChangedItems: TChangedItems); virtual;
     procedure ProposalCall;
     procedure CloseProposal;
     // Coordinates of special screen line elements
@@ -2221,6 +2222,8 @@ end;
 
 // SetUpdateState() Sets the lock flag
 procedure TMPSynMemoStrings.SetUpdateState(Updating: Boolean);
+var
+  ContentChanged: Boolean;
 begin
   inherited;
   if Updating then
@@ -2228,6 +2231,7 @@ begin
       { } {$IFDEF SYNDEBUG}
       { } fRichMemo.Log('BeginUpdate {');
       { } {$ENDIF}
+      fUpdating := True;
       fRichMemo.HideCaret;
       fState := fState - [ssTextChanged, ssSectionsChanged, ssNeedReIndex, ssNeedReparseAll];
       fRichMemo.Change([]);
@@ -2238,27 +2242,37 @@ begin
       { } {$IFDEF SYNDEBUG}
       { } fRichMemo.Log('} EndUpdate');
       { } {$ENDIF}
-      // If lines were changed, set the modified state
-      if fState * [ssTextChanged, ssSectionsChanged] <> [] then
-        SetModified(True);
+      // Set the modified state now, report it at the end: Parse() below resets the state
+      ContentChanged := fState * [ssTextChanged, ssSectionsChanged] <> [];
+      if ContentChanged then
+        fModified := True;
 
-      // If needed, re-adjust line indexes
-      if ssNeedReIndex in fState then
-        fRichMemo.Sections.ReIndex;
+      try
+        // If needed, re-adjust line indexes
+        if ssNeedReIndex in fState then
+          fRichMemo.Sections.ReIndex;
 
-      // Scan the lines. Parse lines that
-      // changed or depend on changed ones, skipping empty ones;
-      // Repaint changed lines
-      if fState * [ssTextChanged, ssNeedReparseAll] <> [] then
-        Parse(ssNeedReparseAll in fState, True);
+        // Scan the lines. Parse lines that
+        // changed or depend on changed ones, skipping empty ones;
+        // Repaint changed lines
+        if fState * [ssTextChanged, ssNeedReparseAll] <> [] then
+          Parse(ssNeedReparseAll in fState, True);
 
-      // Repaint lines not yet repainted
-      // And reposition the cursor
-      fRichMemo.ReDraw;
+        // Repaint lines not yet repainted
+        // And reposition the cursor
+        fRichMemo.ReDraw;
 
-      // Update ScrollBars
-      if not(csDesigning in fRichMemo.ComponentState) then
-        fRichMemo.UpdateScrollBars;
+        // Update ScrollBars
+        if not(csDesigning in fRichMemo.ComponentState) then
+          fRichMemo.UpdateScrollBars;
+      finally
+        fUpdating := False;
+      end;
+
+      if ContentChanged then
+        fRichMemo.Change([ciText])
+      else
+        fRichMemo.FlushChanges;
     end;
 end;
 
@@ -3397,8 +3411,8 @@ begin
             fRichMemo.NeedRedraw(N);
         end;
     end;
-  fRichMemo.Lines.EndUpdate;
   fRichMemo.Change([ciSelection]);
+  fRichMemo.Lines.EndUpdate;
 end;
 
 // Deletes a character, a line break or the selection contents
@@ -3732,11 +3746,8 @@ begin
         end;
       // The cursor must be visible on screen
       MakeVisible(fPos.X, fPos.Y);
-      Lines.EndUpdate;
       Change([ciSelection]);
-
-      if Assigned(fOnSetPosProc) then
-        fOnSetPosProc(NewPos);
+      Lines.EndUpdate;
     end;
 end;
 
@@ -3874,7 +3885,7 @@ begin
 
           // Commit the changes
           Change([ciUndoStack]);
-          Lines.State := [ssNeedReIndex, ssNeedReparseAll];
+          Lines.State := Lines.State + [ssNeedReIndex, ssNeedReparseAll];
           fRichMemo.NeedRedrawAll;
           Lines.EndUpdate;
         end;
@@ -4678,8 +4689,6 @@ begin
   fOptions := [smoAutoGutterWidth, smoShowCursorPos, smoShowPageScroll, smoPanning, smoShowLineNumberToGutter];
   fStepDebugLine := -1;
 
-  fRange.fOnSetPosProc := OnChangePos;
-
   fVScroll := TScrollBar.Create(Self);
   with fVScroll do
     begin
@@ -4789,8 +4798,8 @@ begin
               ReadOnly := True;
               Left := 0;
               Width := 64;
-              Text := '1: 1';
             end;
+          UpdateCursorPos;
         end;
     end
   else
@@ -5005,6 +5014,9 @@ end;
 
 procedure TMPCustomSyntaxMemo.CalcScreenParams;
 begin
+  // WM_SIZE calls it again when the window is created
+  if not HandleAllocated then
+    Exit;
   with fVScroll do
     begin
       Ctl3D := True;
@@ -5060,12 +5072,10 @@ begin
 end;
 
 // Update the cursor position indicator
-procedure TMPCustomSyntaxMemo.OnChangePos(Pos: TPoint);
+procedure TMPCustomSyntaxMemo.UpdateCursorPos;
 begin
-  if Pos.X < 0 then
-    Pos.X := 0;
   if fPosInfo <> nil then
-    fPosInfo.Text := IntToStr(Pos.Y + 1) + ': ' + IntToStr(Pos.X + 1);
+    fPosInfo.Text := IntToStr(fRange.PosY + 1) + ': ' + IntToStr(fRange.PosX + 1);
 end;
 
 // Handler for clicking the PageUpDown element
@@ -6933,7 +6943,7 @@ begin
     end;
 end;
 
-// Fires the user change event
+// Registers changes and reports them, unless a batch update is in progress
 procedure TMPCustomSyntaxMemo.Change(const ChangedItems: TChangedItems);
 begin
   // If the parameter is empty [], changes are reset
@@ -6943,16 +6953,7 @@ begin
     begin
       // Accumulate changes
       fChangesSummator := fChangesSummator + ChangedItems;
-      // If changes are not locked, fire the user event
-      // with all accumulated changes
-
-      if THackStrings(fLines).UpdateCount = 0 then
-        begin
-          if Assigned(fOnChange) then
-            fOnChange(Self, fChangesSummator);
-          // Reset changes so they do not repeat
-          fChangesSummator := [];
-        end;
+      FlushChanges;
     end;
   { if FProposalForm.Visible then
     begin
@@ -6960,6 +6961,28 @@ begin
     FProposalForm.Hide;
     FProposalForm.Show
     end }
+end;
+
+// Reports the accumulated changes, unless a batch update is in progress
+procedure TMPCustomSyntaxMemo.FlushChanges;
+var
+  Items: TChangedItems;
+begin
+  if (fChangesSummator = []) or fLines.fUpdating then
+    Exit;
+  // Reset first: a handler can change the editor again
+  Items := fChangesSummator;
+  fChangesSummator := [];
+  DoChange(Items);
+end;
+
+// Updates the cursor position indicator and fires the user change event
+procedure TMPCustomSyntaxMemo.DoChange(const ChangedItems: TChangedItems);
+begin
+  if ciSelection in ChangedItems then
+    UpdateCursorPos;
+  if Assigned(fOnChange) then
+    fOnChange(Self, ChangedItems);
 end;
 
 {$IFDEF SYNDEBUG}

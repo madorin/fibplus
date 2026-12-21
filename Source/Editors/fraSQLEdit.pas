@@ -111,6 +111,7 @@ type
     FCanConnect: Boolean;
     FConnectForced: Boolean;
     FExistField_ForPrecision: Integer;
+    FStatusEvents: Boolean; // the editor reports its changes itself
     procedure GenTemplate(IsSP, OnlySelFields: Boolean);
     procedure viewSQLKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure viewSQLKeyUp(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -123,6 +124,7 @@ type
     procedure EditorDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean);
     procedure EditorDragDrop(Sender, Source: TObject; X, Y: Integer);
     function GetModified: Boolean;
+    procedure EditorStatusChange(Sender: TObject);
   protected
     FProposalPrepared: Boolean;
     procedure PrepareProposals;
@@ -265,6 +267,7 @@ begin
     OnDragOver := EditorDragOver;
     OnDragDrop := EditorDragDrop;
   end;
+  FStatusEvents := SetEditorStatusEvent(viewSQL, EditorStatusChange);
 
   if FCanConnect then
   begin
@@ -781,18 +784,22 @@ begin
 end;
 
 procedure TFIBSQLEditFrame.ShowEditorStatus;
+const
+  ModifiedText: array[Boolean] of string = ('', 'Modified');
 begin
-  if Modified then
-    StatusBar1.Panels[0].Text := 'Modified';
-  with iViewSQL do
-  begin
-    StatusBar1.Panels[1].Text := IntToStr(GetCaretY + 1) + ':' + IntToStr(GetCaretX + 1);
-  end;
+  StatusBar1.Panels[0].Text := ModifiedText[Modified];
+  StatusBar1.Panels[1].Text := CaretPosText(iViewSQL);
+end;
+
+procedure TFIBSQLEditFrame.EditorStatusChange(Sender: TObject);
+begin
+  ShowEditorStatus;
 end;
 
 procedure TFIBSQLEditFrame.viewSQLKeyUp(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
-  ShowEditorStatus
+  if not FStatusEvents then
+    ShowEditorStatus;
 end;
 
 procedure TFIBSQLEditFrame.viewSQLMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -802,7 +809,8 @@ var
   objName: string;
   ts: TStrings;
 begin
-  ShowEditorStatus;
+  if not FStatusEvents then
+    ShowEditorStatus;
 
   if Sender is TMPCustomSyntaxMemo then
     if (ssCtrl in Shift) and TMPCustomSyntaxMemo(Sender).Hinting then
@@ -942,13 +950,19 @@ end;
 
 function TFIBSQLEditFrame.GetSQLText: string;
 begin
-  Result := iViewSQL.Lines.Text
+  // An emptied editor keeps one empty line
+  if (iViewSQL.Lines.Count = 1) and (iViewSQL.Lines[0] = '') then
+    Result := ''
+  else
+    Result := iViewSQL.Lines.Text;
 end;
 
 procedure TFIBSQLEditFrame.SetSQLText(const Value: string);
 begin
   iViewSQL.Lines.Text := Value;
   iViewSQL.SetModified(False);
+  if not FStatusEvents then
+    ShowEditorStatus;
 end;
 
 procedure TFIBSQLEditFrame.EditorDragOver(Sender, Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean);
@@ -1189,6 +1203,7 @@ end;
 
 destructor TFIBSQLEditFrame.Destroy;
 begin
+  SetEditorStatusEvent(viewSQL, nil);
   iViewSQL := nil;
   iViewPlan := nil;
   FStringer := nil;
@@ -1292,30 +1307,30 @@ begin
             12: TMPSyntaxMemo(viewSQL).SyntaxAttributes.FontColor[tokInteger] := RegValues[0, i];
             13: TMPSyntaxMemo(viewSQL).SyntaxAttributes.FontStyle[tokInteger] := StrToFontStyle(RegValues[0, i]);
             14: TMPSyntaxMemo(viewSQL).SelColor := RegValues[0, i];
-          end
+          end;
+
+    with TMPSyntaxMemo(viewSQL).SyntaxAttributes do
+    begin
+      FontColor[tokStringEnd] := FontColor[tokString];
+      FontStyle[tokStringEnd] := FontStyle[tokString];
+
+      FontColor[tokFloat] := FontColor[tokInteger];
+      FontStyle[tokFloat] := FontStyle[tokInteger];
+
+      FontColor[tokMLCommentBeg] := FontColor[tokILComment];
+      FontStyle[tokMLCommentBeg] := FontStyle[tokILComment];
+
+      FontColor[tokMLCommentEnd] := FontColor[tokILComment];
+      FontStyle[tokMLCommentEnd] := FontStyle[tokILComment];
+
+      FontColor[tokELCommentBeg] := FontColor[tokILComment];
+      FontStyle[tokELCommentBeg] := FontStyle[tokILComment];
+
+      FontColor[tokELCommentEnd] := FontColor[tokILComment];
+      FontStyle[tokELCommentEnd] := FontStyle[tokILComment];
+
+    end;
   end;
-
-  with TMPSyntaxMemo(viewSQL).SyntaxAttributes do
-  begin
-    FontColor[tokStringEnd] := FontColor[tokString];
-    FontStyle[tokStringEnd] := FontStyle[tokString];
-
-    FontColor[tokFloat] := FontColor[tokInteger];
-    FontStyle[tokFloat] := FontStyle[tokInteger];
-
-    FontColor[tokMLCommentBeg] := FontColor[tokILComment];
-    FontStyle[tokMLCommentBeg] := FontStyle[tokILComment];
-
-    FontColor[tokMLCommentEnd] := FontColor[tokILComment];
-    FontStyle[tokMLCommentEnd] := FontStyle[tokILComment];
-
-    FontColor[tokELCommentBeg] := FontColor[tokILComment];
-    FontStyle[tokELCommentBeg] := FontStyle[tokILComment];
-
-    FontColor[tokELCommentEnd] := FontColor[tokILComment];
-    FontStyle[tokELCommentEnd] := FontStyle[tokILComment];
-
-  end
 end;
 
 function FontStyleToStr(Style: TFontStyles): string;
@@ -1440,8 +1455,11 @@ function TFIBSQLEditFrame.GetModified: Boolean;
 var
   Strings: TStrings;
 begin
+  Result := False;
+  if FEditedQuery = nil then
+    Exit;
   Strings := TStrings(GetObjectProp(FEditedQuery, 'SQL'));
-  Result := Strings.Text <> iViewSQL.Lines.Text
+  Result := Strings.Text <> SQLText
 end;
 
 procedure TFIBSQLEditFrame.qryAllTablesAfterScroll(DataSet: TDataSet);

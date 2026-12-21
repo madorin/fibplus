@@ -180,6 +180,12 @@
   window also outlives the SQL editor: it no longer uses a database freed meanwhile, and the
   **Run SQLScript** button of another editor gives it the database of that editor. After a script that
   failed the status bar no longer shows its progress.
+- The SQL editor showed the caret position twice, in the editor and in the status bar, also in 7.9.
+  Only the status bar shows it now, and it follows every change: it was empty until the first key
+  or click, waited for the key to be released, and kept "Modified" after the text was restored or
+  another statement was selected. The script window has the position in its status bar too. An
+  editor registered with `RegisterFIBSQLTextEditor` can report its changes through the optional
+  `IFIBSQLTextEditorStatus`.
 
 ## [8.0.1] - 2026-12-01
 

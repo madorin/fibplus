@@ -67,8 +67,8 @@ begin
       fSQLEdit1.PrepareFrame(TComponent(GetObjectProp(aQuery, 'Database')));
       fSQLEdit1.ReadOptions;
       ts := TStrings(GetObjectProp(aQuery, 'SQL'));
-      fSQLEdit1.SQLText := ts.Text;
       fSQLEdit1.FEditedQuery := aQuery;
+      fSQLEdit1.SQLText := ts.Text;
       Caption := 'SQL edit :' + aQuery.Name;
       Result := ShowModal = mrOk;
       if Result then

@@ -34,6 +34,7 @@ type
     FExecuting: Boolean;
     procedure SetDatabase(Value: TObject);
     procedure UpdateExecButton;
+    procedure EditorStatusChange(Sender: TObject);
   protected
     iViewSQL: IFIBSQLTextEditor;
     viewSQL: TWinControl;
@@ -71,6 +72,10 @@ implementation
 
 uses
   RTTIRoutines, TypInfo;
+
+const
+  PosPanel = 0;
+  ProgressPanel = 1;
 
 procedure ShowScriptEx(const ACaption: string; Database: TObject;
   Script: TStrings; ForReadOnly: Boolean = false; asSubModal: Boolean = false;
@@ -144,7 +149,13 @@ begin
     Align := alClient;
     SendToBack;
   end;
+  if SetEditorStatusEvent(viewSQL, EditorStatusChange) then
+    EditorStatusChange(viewSQL);
+end;
 
+procedure TFIBScriptForm.EditorStatusChange(Sender: TObject);
+begin
+  StatusBar1.Panels[PosPanel].Text := CaretPosText(iViewSQL);
 end;
 
 procedure TFIBScriptForm.UpdateExecButton;
@@ -198,6 +209,7 @@ end;
 
 destructor TFIBScriptForm.Destroy;
 begin
+  SetEditorStatusEvent(viewSQL, nil);
   iViewSQL := nil;
   iScripter := nil;
   inherited;
@@ -221,14 +233,14 @@ begin
     iScripter.ExecuteScript();
   finally
     FExecuting := False;
-    StatusBar1.SimpleText := '';
+    StatusBar1.Panels[ProgressPanel].Text := '';
     UpdateExecButton;
   end;
 end;
 
 procedure TFIBScriptForm.ExecProgress(Line, StatementNo: Integer);
 begin
-  StatusBar1.SimpleText := 'Execute  ' + IntToStr(StatementNo) + ' statement ' +
+  StatusBar1.Panels[ProgressPanel].Text := 'Execute  ' + IntToStr(StatementNo) + ' statement ' +
     'from ' + IntToStr(iScripter.StatementsCount);
   Application.ProcessMessages
 end;
