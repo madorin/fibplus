@@ -36,6 +36,10 @@
 
 #### Queries and parameters
 
+- A `BOOLEAN` parameter set to `NULL` (`IsNull`, `Clear`) after a value given before the first
+  `Prepare` received `FALSE`: the value was converted to the type of the parameter without
+  looking at `NULL`. A `NULL` parameter is no longer converted
+  ([#116](https://github.com/madorin/fibplus/pull/116)).
 - `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks with
   Delphi 2009 and later: the value went through an `AnsiString`
   ([#119](https://github.com/madorin/fibplus/pull/119)).
