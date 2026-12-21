@@ -46,6 +46,8 @@ type
     FElementType: Integer;
     FElementLength: Integer;
     FElementScale: Integer;
+    // characters of string elements; FElementLength is in bytes
+    FElementCharLength: Integer;
     // of string elements, as fields get it; -1 (InterBase): not in the SDL
     FElementCharSetID: Integer;
     FElementCodePage: Word;
@@ -65,6 +67,9 @@ type
     function ElementBounds(const Indexes: array of Integer): TArrayBounds;
     function ElementOffset(const Indexes: array of Integer): Integer;
     function ReadElement(P: PAnsiChar): Variant;
+{$IFDEF D2009+}
+    procedure FitCharCount(var Text: string);
+{$ENDIF}
     procedure WriteElement(const Value: Variant; P: PAnsiChar);
     procedure ConversionError(const Value: Variant);
     function ReadSlice(ID: PISC_QUAD; const SDL: AnsiString; Buffer: PAnsiChar;
@@ -230,6 +235,7 @@ begin
       CharacterLength := FElementLength
     else
       CharacterLength := Query.Fields[3].AsInteger;
+    FElementCharLength := CharacterLength;
     ColumnCharSetID := Query.Fields[4].AsInteger;
     SetLength(FBounds, 0);
     while not Query.Eof do
@@ -621,8 +627,37 @@ begin
   end;
 end;
 
+{$IFDEF D2009+}
+// A multibyte element has room in its bytes for more characters than the column takes, and the
+// server does not count them when the slice has the charset of the column
+procedure TpFIBArray.FitCharCount(var Text: string);
+var
+  i, Count: Integer;
+begin
+  Count := 0;
+  for i := 1 to Length(Text) do
+    // a surrogate pair is one character
+    if (Ord(Text[i]) < $DC00) or (Ord(Text[i]) > $DFFF) then
+      Inc(Count);
+  if Count <= FElementCharLength then
+    Exit;
+  // blanks beyond the length are dropped, as the server does
+  i := Length(Text);
+  while (Count > FElementCharLength) and (Text[i] = ' ') do
+  begin
+    Dec(i);
+    Dec(Count);
+  end;
+  if Count > FElementCharLength then
+    FIBErrorEx('Array %s.%s: the string "%s" is longer than %d characters',
+      [FTableName, FFieldName, Text, FElementCharLength]);
+  SetLength(Text, i);
+end;
+{$ENDIF}
+
 procedure TpFIBArray.WriteElement(const Value: Variant; P: PAnsiChar);
 var
+  Text: string;
   S: AnsiString;
   i: Int64;
   TS: TTimeStamp;
@@ -641,7 +676,12 @@ begin
   case FElementType of
     blr_text, blr_varying:
       begin
-        S := EncodeValue(FDatabase, nil, FFieldName, VarToStr(Value), FElementCodePage);
+        Text := VarToStr(Value);
+{$IFDEF D2009+}
+        if FElementCharLength < FElementLength then
+          FitCharCount(Text);
+{$ENDIF}
+        S := EncodeValue(FDatabase, nil, FFieldName, Text, FElementCodePage);
         // blanks beyond the length are dropped, as the server does
         if Length(S) > FElementLength then
         begin
@@ -652,7 +692,7 @@ begin
         end;
         if Length(S) > FElementLength then
           FIBErrorEx('Array %s.%s: the string "%s" is longer than %d bytes',
-            [FTableName, FFieldName, VarToStr(Value), FElementLength]);
+            [FTableName, FFieldName, Text, FElementLength]);
         if S <> '' then
           Move(S[1], P^, Length(S));
         // CHAR is padded, VARCHAR is null terminated
