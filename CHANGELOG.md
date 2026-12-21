@@ -73,6 +73,13 @@
   them. Each dropped database also left its entries in memory
   ([#118](https://github.com/madorin/fibplus/pull/118)).
 
+#### IDE, editors and packages
+
+- The design packages of Delphi 6, 7, 2005 and 10 Seattle and later did not require `dcldb`, whose
+  units install the registration of field classes. When the IDE loaded the FIBPlus package before
+  it, which Delphi 13 can do, the registration failed with "Invalid field registration" and no
+  component appeared on the palette ([#112](https://github.com/madorin/fibplus/issues/112)).
+
 ## [7.9.3] - 2026-12-01
 
 ### Added

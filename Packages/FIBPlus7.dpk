@@ -30,6 +30,7 @@ requires
   rtl,
   dbrtl,
   vcl,
+  dcldb,
   dsnap;
 
 contains

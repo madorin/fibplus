@@ -29,6 +29,7 @@ package FIBPlus2005;
 requires
   vcl,
   vcldb,
+  dcldb,
   rtl,
   dbrtl,
   dsnap;

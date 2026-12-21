@@ -30,6 +30,7 @@ package DclFIBPlus_D23;
 {$IMPLICITBUILD ON}
 
 requires
+  dcldb,
   FIBPlus_D23;
 
 contains

@@ -29,6 +29,7 @@ package FIBPlus6;
 requires
   vcl,
   vcldb,
+  dcldb,
   dsnap;
 
 contains
