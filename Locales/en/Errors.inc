@@ -115,7 +115,7 @@
     'Array %s.%s: dimension %d has %d element(s), the value has %d',
     'Parameter %s is not an array',
     'Code page %d is not available on this system',
-    'Cannot transliterate character between character sets: "%s" to code page %d',
+    'Cannot transliterate the character "%s" (U+%s) at position %d of %s to code page %d',
     '%s: Can''t find or parse ORDER BY statement.',
     '%s.' + CRLF + 'Field %s is used in the order, but is not in the fields of SelectSQL',
     '%s: Can''t load metadata.',

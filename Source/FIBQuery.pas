@@ -96,6 +96,8 @@ type
     FIsDeferredSetting: Boolean;
     FStreamValue: TMemoryStream;
     FWideTempValue: WideString;
+    // The deferred value came as a Unicode string, not as bytes to pass on unchanged
+    FWasSetAsUnicode: Boolean;
     FParDataIsPrepared: Boolean;
 {$IFDEF SUPPORT_ARRAY_FIELD}
     FArrayInfo: TFIBArray;
@@ -2205,7 +2207,10 @@ begin
             if (xvar <> Self) and (aSQLType <> SQL_BLOB) and (aSQLType <> SQL_ARRAY) then
               FreeAndNil(xvar.FStreamValue);
             if ws <> nil then
-              xvar.FWideTempValue := ws^
+            begin
+              xvar.FWideTempValue := ws^;
+              xvar.FWasSetAsUnicode := FWasSetAsUnicode;
+            end
             else if (aSQLType <> SQL_BLOB) and (aSQLType <> SQL_ARRAY) then
               xvar.FWideTempValue := '';
           end;
@@ -2414,6 +2419,11 @@ var
     Result := (RawName = 'DB_KEY') or (RawName = 'RDB$DB_KEY');
   end;
 
+  function Encode(const Text: string): FIBByteString;
+  begin
+    Result := EncodeValue(FQuery.Database, FQuery, Name, Text, CodePage);
+  end;
+
 begin
   sSQLType := ServerSQLType;
   sSubType := Short(ServerSQLSubType);
@@ -2443,6 +2453,7 @@ begin
     else
       // with its own code page, lost in the buffer
       FWideTempValue := string(PAnsiString(aValue)^);
+    FWasSetAsUnicode := IsWide;
 
     case sSQLType of
       0:
@@ -2486,7 +2497,7 @@ begin
       if IsMacro or Provisional then
         RawValue := AnsiString(PWideString(aValue)^)
       else
-        RawValue := EncodeString(PWideString(aValue)^, CodePage);
+        RawValue := Encode(PWideString(aValue)^);
     end;
   end
   else if CodePage = FIBCodePageUTF8 then
@@ -2505,10 +2516,14 @@ begin
     if not AdjustDeferred and (StringCodePage(PAnsiString(aValue)^) = CodePage) then
       RawValue := PAnsiString(aValue)^
     else if Length(FWideTempValue) = 0 then
-      RawValue := EncodeString(string(PAnsiString(aValue)^), CodePage)
+      RawValue := Encode(string(PAnsiString(aValue)^))
     else
-      RawValue := EncodeString(FWideTempValue, CodePage);
+      RawValue := Encode(FWideTempValue);
   end
+  // NONE: the provisional bytes may have lost characters
+  else if AdjustDeferred and FWasSetAsUnicode and (Length(FWideTempValue) > 0) and
+    ((sSQLType = SQL_TEXT) or (sSQLType = SQL_VARYING) or (sSQLType = SQL_BLOB)) then
+    RawValue := Encode(FWideTempValue)
   else
     RawValue := PAnsiString(aValue)^;
   if CodePage = FIBCodePageUTF8 then

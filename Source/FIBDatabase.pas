@@ -22,7 +22,7 @@ interface
 uses
   SysUtils, SyncObjs, Classes, DB, ibase, IB_Intf, IB_Externals,
   FIBProps, IBBlobFilter, FIB, FIBEventLists, StdFuncs,
-  FIBInterfaces, FIBPlatforms, Variants
+  FIBInterfaces, FIBPlatforms, FIBCharSets, Variants
 {$IFDEF C23}
   , System.UITypes
 {$ENDIF}
@@ -30,6 +30,14 @@ uses
   , FIBLoginDlg // IS GUI
 {$ENDIF}
   ;
+
+type
+  TFIBUnsupportedChars = FIBCharSets.TFIBUnsupportedChars;
+
+const
+  ucRaise = FIBCharSets.ucRaise;
+  ucReplaceSimilar = FIBCharSets.ucReplaceSimilar;
+  ucReplace = FIBCharSets.ucReplace;
 
 type
 
@@ -166,6 +174,7 @@ type
     FUseRepositories: TFIBUseRepositories;
     FLibraryName: string;
     FUseBlrToTextFilter: Boolean;
+    FUnsupportedChars: TFIBUnsupportedChars;
     FClientLibLoaded: Boolean;
     FBlobSwapSupport: TFIBBlobSwapSupport;
     FBeforeSaveBlobToSwap: TFIBBeforeSaveBlobToSwapEvent;
@@ -745,6 +754,8 @@ type
 {$ENDIF}
     property SQLLogger: IFIBSQLLogger read FSQLLogger write SetSQLLogger;
     property UseBlrToTextFilter: Boolean read FUseBlrToTextFilter write FUseBlrToTextFilter default False;
+    // Characters of field and parameter values that the code page of the column or connection lacks
+    property UnsupportedChars: TFIBUnsupportedChars read FUnsupportedChars write FUnsupportedChars default ucRaise;
     property GeneratorsCache: TFIBGeneratorsCache read FGenerators write SetGenerators;
 {$IFDEF CSMonitor}
     property CSMonitorSupport: TFIBCSMonitorSupport read FCSMonitorSupport write SetCSMonitorSupport;
@@ -1031,6 +1042,11 @@ procedure WriteDBParamsToAlias(Database: TFIBDatabase);
 // A transaction of the library itself: read committed, nowait, no database events
 function CreateInternalTransaction(Database: TFIBDatabase; ReadOnly: Boolean; AOwner: TComponent = nil): TFIBTransaction;
 
+// Bytes of a field or parameter value, by Database.UnsupportedChars (ucRaise without a database);
+// Owner and Name are named in the error
+function EncodeValue(Database: TFIBDatabase; Owner: TComponent; const Name, Value: string;
+  CodePage: Word): FIBByteString;
+
 procedure AssignSQLObjectParams(Dest: IFIBParamSource; ParamSources: array of IFIBParamSource);
 
 const
@@ -1081,7 +1097,7 @@ uses
   RegUtils,
 {$ENDIF}
   FIBMiscellaneous, FIBDataInfo, FIBQuery, FIBDataSet, StrUtil, FIBCacheQueries,
-  FIBConsts, FIBTypes, FIBCharSets, IB_ErrorCodes;
+  FIBConsts, FIBTypes, IB_ErrorCodes;
 
 type
 {$IFNDEF NO_MONITOR}
@@ -1130,6 +1146,19 @@ begin
   finally
     ConnectLock.Release;
   end;
+end;
+
+function EncodeValue(Database: TFIBDatabase; Owner: TComponent; const Name, Value: string;
+  CodePage: Word): FIBByteString;
+var
+  UnsupportedChars: TFIBUnsupportedChars;
+begin
+  if Assigned(Database) then
+    UnsupportedChars := Database.UnsupportedChars
+  else
+    UnsupportedChars := ucRaise;
+  if not TryEncodeString(Value, CodePage, UnsupportedChars, Result) then
+    UnsupportedCharError(CmpPropPath(Owner, Name), Value, CodePage);
 end;
 
 procedure AssignSQLObjectParams(Dest: IFIBParamSource; ParamSources: array of IFIBParamSource);

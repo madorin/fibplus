@@ -115,7 +115,7 @@
     'Array %s.%s: liczba elementów wymiaru %d wynosi %d, a wartości %d',
     'Parametr %s nie jest tablicą',
     'Strona kodowa %d nie jest dostępna w tym systemie',
-    'Nie można przekonwertować znaku między zestawami znaków: "%s" na stronę kodową %d',
+    'Nie można przekonwertować znaku "%s" (U+%s) na pozycji %d w %s na stronę kodową %d',
     '%s: Nie można znaleźć lub przeanalizować klauzuli ORDER BY.',
     '%s.' + CRLF + 'Pole %s jest użyte w sortowaniu, ale nie ma go w polach SelectSQL',
     '%s: Nie można załadować metadanych.',

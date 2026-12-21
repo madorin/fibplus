@@ -115,7 +115,7 @@
     'Array %s.%s: la dimensión %d tiene %d elemento(s), el valor tiene %d',
     'El parámetro %s no es un array',
     'La página de códigos %d no está disponible en este sistema',
-    'No se puede convertir el carácter entre juegos de caracteres: "%s" a la página de códigos %d',
+    'No se puede convertir el carácter "%s" (U+%s) en la posición %d de %s a la página de códigos %d',
     '%s: No se encontró o no se pudo analizar la cláusula ORDER BY.',
     '%s.' + CRLF + 'El campo %s se usa en la ordenación, pero no está en los campos de SelectSQL',
     '%s: No se pueden cargar los metadatos.',

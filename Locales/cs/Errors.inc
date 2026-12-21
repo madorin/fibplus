@@ -115,7 +115,7 @@
     'Array %s.%s: počet prvků rozměru %d je %d, hodnota jich má %d',
     'Parametr %s není typu array',
     'Kódová stránka %d není v tomto systému k dispozici',
-    'Znak nelze převést mezi znakovými sadami: "%s" do kódové stránky %d',
+    'Znak "%s" (U+%s) na pozici %d v %s nelze převést do kódové stránky %d',
     '%s: Klauzuli ORDER BY nelze najít nebo zpracovat.',
     '%s.' + CRLF + 'Pole %s je použito v řazení, ale není v polích SelectSQL',
     '%s: Metadata nelze načíst.',

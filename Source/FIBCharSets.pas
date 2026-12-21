@@ -21,6 +21,11 @@ const
   FIBCodePageSystem = 0;
   FIBCodePageUTF8 = 65001;
 
+type
+  // A character of a value that its code page lacks: an error, the closest character
+  // (else '?'), always '?'
+  TFIBUnsupportedChars = (ucRaise, ucReplaceSimilar, ucReplace);
+
 // FIBCodePageSystem for NONE, OCTETS and unknown IDs
 function FirebirdCharSetCodePage(CharSetID: Integer): Word;
 // '' for an unknown ID
@@ -31,13 +36,19 @@ function DecodeString(const Bytes: FIBByteString; CodePage: Word): string; overl
 // Text the server takes from its system: UTF-8 when the bytes are valid UTF-8 (Linux,
 // Firebird 3+ names), else the system code page (Windows servers)
 function DecodeServerText(Buffer: PAnsiChar; Length: Integer): string;
-// Not tagged with CodePage: concatenating tagged AnsiStrings converts them
+// False when CodePage lacks a character of S, only with ucRaise. Bytes are not tagged with
+// CodePage: concatenating tagged AnsiStrings converts them
+function TryEncodeString(const S: string; CodePage: Word; UnsupportedChars: TFIBUnsupportedChars;
+  out Bytes: FIBByteString): Boolean;
+// Names the first character of S that CodePage lacks; Name says where S goes
+procedure UnsupportedCharError(const Name, S: string; CodePage: Word);
+// TryEncodeString that raises, for names
 function EncodeString(const S: string; CodePage: Word): FIBByteString;
 // As EncodeString, but the error names the parameter instead of quoting the value
 function EncodeParam(const Name, Value: string; CodePage: Word): FIBByteString;
 // Statement text: the server takes it as it is, so a character CodePage lacks becomes its
 // closest one or '?' as before FIBPlus 8, instead of failing the statement for a literal or
-// a comment. Values go through EncodeString/EncodeParam, which raise
+// a comment. Values go through EncodeValue (FIBDatabase)
 function EncodeSQLText(const S: string; CodePage: Word): FIBByteString;
 // Bytes of S in CodePage, without the transliteration check of EncodeString
 function EncodedLength(const S: string; CodePage: Word): Integer;
@@ -48,7 +59,7 @@ function IsSystemCodePage(CodePage: Word): Boolean;
 implementation
 
 uses
-  FIB
+  SysUtils, FIB
 {$IFNDEF C22}, Windows{$ENDIF};
 
 type
@@ -224,54 +235,74 @@ begin
   SetLength(Result, L);
 end;
 
-// False when S has a character that CodePage doesn't have
-function TryEncodeString(const S: string; CodePage: Word; out Bytes: FIBByteString): Boolean;
+function TryEncodeString(const S: string; CodePage: Word; UnsupportedChars: TFIBUnsupportedChars;
+  out Bytes: FIBByteString): Boolean;
 var
   L: Integer;
+  BestFit: Boolean;
   UsedDefault: LongBool;
 begin
   Bytes := '';
+  Result := True;
   if S = '' then
-    Exit(True);
+    Exit;
   CodePage := ActualCodePage(CodePage);
+  BestFit := UnsupportedChars = ucReplaceSimilar;
   UsedDefault := False;
-  L := FromUnicode(CodePage, PWideChar(S), Length(S), nil, 0, @UsedDefault);
+  L := FromUnicode(CodePage, PWideChar(S), Length(S), nil, 0, @UsedDefault, BestFit);
   if L = 0 then
     CodePageError(CodePage);
-  if UsedDefault then
-    Exit(False);
-  SetLength(Bytes, L);
-  FromUnicode(CodePage, PWideChar(S), Length(S), PAnsiChar(Bytes), L, nil);
-  Result := True;
+  Result := (UnsupportedChars <> ucRaise) or not UsedDefault;
+  if Result then
+  begin
+    SetLength(Bytes, L);
+    FromUnicode(CodePage, PWideChar(S), Length(S), PAnsiChar(Bytes), L, nil, BestFit);
+  end;
+end;
+
+procedure UnsupportedCharError(const Name, S: string; CodePage: Word);
+var
+  i, Count, CharCode: Integer;
+  Character: string;
+  Bytes: FIBByteString;
+begin
+  CharCode := 0;
+  i := 1;
+  while i <= Length(S) do
+  begin
+    Count := 1;
+    CharCode := Ord(S[i]);
+    // a surrogate pair is one character
+    if (CharCode >= $D800) and (CharCode <= $DBFF) and (i < Length(S)) and
+      (S[i + 1] >= #$DC00) and (S[i + 1] <= #$DFFF) then
+    begin
+      Count := 2;
+      CharCode := (CharCode - $D800) shl 10 + (Ord(S[i + 1]) - $DC00) + $10000;
+    end;
+    Character := Copy(S, i, Count);
+    if (CharCode >= $80) and not TryEncodeString(Character, CodePage, ucRaise, Bytes) then
+      Break;
+    Inc(i, Count);
+  end;
+  FIBError(feCantTransliterate, [Character, IntToHex(CharCode, 4), i, Name, ActualCodePage(CodePage)]);
 end;
 
 function EncodeString(const S: string; CodePage: Word): FIBByteString;
 begin
-  // as the server does
-  if not TryEncodeString(S, CodePage, Result) then
-    FIBError(feCantTransliterate, [Copy(S, 1, 100), ActualCodePage(CodePage)]);
+  if not TryEncodeString(S, CodePage, ucRaise, Result) then
+    UnsupportedCharError('"' + Copy(S, 1, 100) + '"', S, CodePage);
 end;
 
 function EncodeParam(const Name, Value: string; CodePage: Word): FIBByteString;
 begin
-  if not TryEncodeString(Value, CodePage, Result) then
+  if not TryEncodeString(Value, CodePage, ucRaise, Result) then
     FIBError(feCantTransliterateParam, [Name, ActualCodePage(CodePage)]);
 end;
 
 function EncodeSQLText(const S: string; CodePage: Word): FIBByteString;
-var
-  L: Integer;
 begin
-  Result := '';
-  if S = '' then
-    Exit;
-  CodePage := ActualCodePage(CodePage);
   // as the RTL converts a string to AnsiString
-  L := FromUnicode(CodePage, PWideChar(S), Length(S), nil, 0, nil, True);
-  if L = 0 then
-    CodePageError(CodePage);
-  SetLength(Result, L);
-  FromUnicode(CodePage, PWideChar(S), Length(S), PAnsiChar(Result), L, nil, True);
+  TryEncodeString(S, CodePage, ucReplaceSimilar, Result);
 end;
 
 function EncodedLength(const S: string; CodePage: Word): Integer;

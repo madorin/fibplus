@@ -115,7 +115,7 @@
     'Array %s.%s: Dimension %d hat %d Element(e), der Wert hat %d',
     'Parameter %s ist kein Array',
     'Codepage %d ist auf diesem System nicht verfügbar',
-    'Zeichen kann nicht zwischen Zeichensätzen umgewandelt werden: "%s" in Codepage %d',
+    'Das Zeichen "%s" (U+%s) an Position %d von %s kann nicht in die Codepage %d umgewandelt werden',
     '%s: Die ORDER BY-Klausel wurde nicht gefunden oder kann nicht analysiert werden.',
     '%s.' + CRLF + 'Das Feld %s wird in der Sortierung verwendet, ist aber nicht in den Feldern von SelectSQL',
     '%s: Die Metadaten können nicht geladen werden.',

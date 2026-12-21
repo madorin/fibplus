@@ -115,7 +115,7 @@
     'Array %s.%s: numărul de elemente al dimensiunii %d este %d, al valorii este %d',
     'Parametrul %s nu este un array',
     'Pagina de cod %d nu este disponibilă în acest sistem',
-    'Caracterul nu poate fi convertit între seturile de caractere: "%s" în pagina de cod %d',
+    'Caracterul "%s" (U+%s) de la poziția %d din %s nu poate fi convertit în pagina de cod %d',
     '%s: Clauza ORDER BY nu a fost găsită sau nu a putut fi analizată.',
     '%s.' + CRLF + 'Câmpul %s este folosit în sortare, dar nu se află în câmpurile din SelectSQL',
     '%s: Metadatele nu au putut fi încărcate.',

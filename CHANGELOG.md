@@ -2,8 +2,19 @@
 
 ## [8.0.2] - Unreleased
 
+### Added
+
+- `TFIBDatabase.UnsupportedChars`: what to do with a character of a field, parameter or array value
+  that the target code page lacks. `ucRaise` (default) raises as before, `ucReplaceSimilar` stores
+  the closest character as FIBPlus did before 7.9.1, `ucReplace` stores `?`
+  ([#134](https://github.com/madorin/fibplus/issues/134)). See
+  [Unsupported characters](Docs/guide/connections.md#unsupported-characters).
+
 ### Changed
 
+- The error "Cannot transliterate" names the character, its position, and the field or parameter,
+  instead of quoting the value
+  ([#134](https://github.com/madorin/fibplus/issues/134)).
 - `Stop` in a BLOB progress callback (`OnReadBlobField`, `OnWriteBlobField`,
   `TFIBXSQLVAR.LoadFromFile(FileName, Callback)`, `FileToBlob`, `BlobToFile`) cancels the
   transfer and ends the operation with a silent `EAbort`, as `AfterFetchRecord` does with
@@ -94,6 +105,13 @@
   `INT128`, which Firebird 3 and earlier do not know: `StrToBcd` pads an odd number of digits with
   a zero decimal, so the value had one digit too many. Zero decimals are dropped now when the
   digits do not fit with them ([#114](https://github.com/madorin/fibplus/pull/114)).
+
+#### Character sets
+
+- For a `NONE` column, a text BLOB field and a parameter set with `AsString` before `Prepare`
+  silently stored `?` or a look-alike for a character that the system code page lacks. They follow
+  `UnsupportedChars` now, as the other values do. See
+  [Upgrading](Docs/guide/upgrading.md#unsupported-characters-in-none-columns).
 
 #### Datasets and fields
 

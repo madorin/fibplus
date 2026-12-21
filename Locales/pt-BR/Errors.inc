@@ -115,7 +115,7 @@
     'Array %s.%s: a dimensão %d tem %d elemento(s), o valor tem %d',
     'O parâmetro %s não é um array',
     'A página de código %d não está disponível neste sistema',
-    'Não é possível converter o caractere entre conjuntos de caracteres: "%s" para a página de código %d',
+    'Não é possível converter o caractere "%s" (U+%s) na posição %d de %s para a página de código %d',
     '%s: Não foi possível encontrar ou analisar a cláusula ORDER BY.',
     '%s.' + CRLF + 'O campo %s é usado na ordenação, mas não está nos campos do SelectSQL',
     '%s: Não é possível carregar os metadados.',

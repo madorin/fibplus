@@ -68,6 +68,12 @@ Code to check:
 - A handler that sends the row itself: set `UpdateAction := uaApplied`. A handler that only checks or changes values before the dataset sends the row: set `uaApply`.
 - Code that calls `CommitUpdatesToCache` to drop changes it did not apply with `ApplyUpdatesToDatabase`: call `ClearModifiedFlags(0)`.
 
+#### Unsupported characters in NONE columns
+
+A character that the system code page does not have now follows `TFIBDatabase.UnsupportedChars` in two more cases, both for `NONE` columns, and raises by default: a value assigned to a text BLOB field, and a parameter set with `AsString` before the query is prepared. Before, both stored `?` or a look-alike, while a `VARCHAR` field and a parameter of a prepared query raised.
+
+Code that relied on the replacement: set `UnsupportedChars` to `ucReplaceSimilar`; see [Unsupported characters](connections.md#unsupported-characters). `AsAnsiString` still passes its bytes unchanged.
+
 #### Dates and times in delimited batch files
 
 `TFIBOutputDelimitedFile` writes `DATE` as `yyyy-mm-dd`, `TIME` as `hh:nn:ss.zzz` and `TIMESTAMP` as both, followed by the time zone for the types `WITH TIME ZONE` (in `UTC` when the client does not know the region). Before, it wrote them in the regional format of `AsString`, without milliseconds, and the server could not read some of them back (a 12 hour time, a month name) or read them wrong (`dd/mm/yyyy` as `mm/dd/yyyy`). `TFIBInputDelimitedFile` reads the files of both formats as before, and older versions read the new files.
@@ -888,7 +894,7 @@ ALTER TABLE FIB$APP_STATISTICS ALTER ATTACHMENT_ID TYPE BIGINT;
 
 Text goes through the code page of its column's character set. These changes can affect data that was stored with a wrong character set or through a mismatched connection.
 
-- A character that the target code page cannot hold raises `Cannot transliterate character between character sets`, for values and for SQL text. Before, it was sent as `?` or as a look-alike. For example, `ș` and `ț` with a comma (Romanian Standard keyboard) do not exist in `WIN1250` and `WIN1252`. Use `UTF8` or another keyboard layout.
+- A character that the target code page cannot hold raises `Cannot transliterate the character` for field and parameter values. Before, it was sent as `?` or as a look-alike. For example, `ș` and `ț` with a comma (Romanian Standard keyboard) do not exist in `WIN1250` and `WIN1252`. Use `UTF8` or another keyboard layout, or set `UnsupportedChars` (8.0.2+) to `ucReplaceSimilar` for the old behavior; see [Unsupported characters](connections.md#unsupported-characters).
 - A `NONE` connection decodes a column with its declared character set. Text that was written in another code page, for example cp1250 into a `WIN1252` column, now shows as stored. Repair such data by reinterpreting the bytes:
 
   ```sql

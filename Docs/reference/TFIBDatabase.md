@@ -66,6 +66,12 @@ Available in the Object Inspector. When the component is dropped on a form at de
 | `SynchronizeTime` | `Boolean` | `True` | At connect, measure the difference between the client clock and the server time into `DifferenceTime`. Not done at design time. |
 | `UpperOldNames` | `Boolean` | `False` | Name conventions of InterBase 4 and 5. Together with `SQLDialect` below `3` it decides the result of `EasyFormatsStr`. |
 
+### Character sets
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `UnsupportedChars` | `TFIBUnsupportedChars` | `ucRaise` | What to do with a character of a field, parameter or array value that the target code page does not have, see [Types](#types) and [Unsupported characters](../guide/connections.md#unsupported-characters). Read at each assignment, so it can change while connected. Names, `DBParams` and service parameters always raise; the SQL text never does. |
+
 ### Transactions
 
 | Name | Type | Default | Description |
@@ -122,6 +128,7 @@ Events are listed in [Events](#events).
 | Type | Values |
 |------|--------|
 | `TFIBDesignDBOptions` | Set of `ddoIsDefaultDatabase` (this database is the default for components created at design time; only one database can have it), `ddoStoreConnected` (store `Connected = True` in the form), `ddoNotSavePassword` (leave the password out of `DBParams` when the form is saved). |
+| `TFIBUnsupportedChars` | `ucRaise`: raise `EFIBClientError`. `ucReplaceSimilar`: store the closest character, or `?` when there is none. `ucReplace`: store `?`. |
 | `TFIBUseRepositories` | Set of `urFieldsInfo` (`FIB$FIELDS_INFO`), `urDataSetInfo` (`FIB$DATASETS_INFO`), `urErrorMessagesInfo` (`FIB$ERROR_MESSAGES`). |
 | `TFIBContextSpace` | `csSystem`, `csSession`, `csTransaction`: the `SYSTEM`, `USER_SESSION`, and `USER_TRANSACTION` namespaces. |
 | `TFIBDatabaseEventType` | `detOnConnect`, `detBeforeDisconnect`, `detBeforeDestroy`: the lists used by `AddEvent` and `RemoveEvent`. |

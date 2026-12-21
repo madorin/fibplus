@@ -2172,6 +2172,17 @@ begin
   end
 end;
 
+function EncodeFieldValue(Field: TField; const Value: string; CodePage: Word): FIBByteString;
+var
+  Database: TFIBDatabase;
+begin
+  if Field.DataSet is TFIBCustomDataSet then
+    Database := TFIBCustomDataSet(Field.DataSet).Database
+  else
+    Database := nil;
+  Result := EncodeValue(Database, Field.DataSet, Field.FieldName, Value, CodePage);
+end;
+
 const
   EmptyStrBuffer: PAnsiChar = #0;
 
@@ -2250,7 +2261,7 @@ begin
         repeat
           if (Count > 0) and (Count < Length(Value)) and (Value[Count] >= #$D800) and (Value[Count] <= #$DBFF) then
             Dec(Count);
-          Bytes := EncodeString(Copy(Value, 1, Count), CodePage);
+          Bytes := EncodeFieldValue(Self, Copy(Value, 1, Count), CodePage);
           Excess := Length(Bytes) - (DataSize - 1);
           if Excess <= 0 then
             Break;
@@ -2956,10 +2967,11 @@ var
   CodePage: Word;
 begin
   CodePage := BlobCodePage;
-  if CodePage <> FIBCodePageSystem then
-    SetAsAnsiString(EncodeString(Value, CodePage))
-  else
+  // calculated and lookup fields as TMemoField
+  if (CodePage = FIBCodePageSystem) and ((FieldKind <> fkData) or not (DataSet is TFIBCustomDataSet)) then
     inherited SetAsString(Value)
+  else
+    SetAsAnsiString(EncodeFieldValue(Self, Value, CodePage));
 end;
 
 function TFIBMemoField.GetBlobId: TISC_QUAD;
@@ -15249,7 +15261,7 @@ begin
   s := s + ';';
 
   // the limit is in bytes of the text sent to the server
-  Size := Length(EncodeString(s, Database.Capabilities.CodePage));
+  Size := Length(EncodeSQLText(s, Database.Capabilities.CodePage));
   // each line ends with CRLF, 5 for the last line 'END'
   Result := (FBlockContextCount < 255) and (FBlockSize + Size + 2 <= High(Word) - 5);
   if Result then
@@ -15358,7 +15370,7 @@ var
         CharSetName := FirebirdCharSetName(CharSetID);
         if CharSetName <> '' then
         begin
-          Bytes := EncodeString(S, CodePage);
+          Bytes := EncodeFieldValue(Field, S, CodePage);
           Exit('_' + CharSetName + ' ' + SQLHexLiteral(Pointer(Bytes)^, Length(Bytes)));
         end;
       end;

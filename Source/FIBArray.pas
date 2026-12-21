@@ -671,7 +671,7 @@ begin
         Text := VarToStr(Value);
         if FElementCharLength < FElementLength then
           FitCharCount(Text);
-        S := EncodeString(Text, FElementCodePage);
+        S := EncodeValue(FDatabase, nil, FFieldName, Text, FElementCodePage);
         // blanks beyond the length are dropped, as the server does
         if Length(S) > FElementLength then
         begin
