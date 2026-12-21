@@ -32,6 +32,7 @@ package dclFIBCore_D25;
 requires
   vcl,
   vcldb,
+  dcldb,
   vclx,
   designide,
   rtl,

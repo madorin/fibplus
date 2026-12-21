@@ -31,6 +31,7 @@ package dclFIBCore_D20;
 requires
   vcl,
   vcldb,
+  dcldb,
   vclx,
   designide,
   rtl,

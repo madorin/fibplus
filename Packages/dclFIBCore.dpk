@@ -32,6 +32,7 @@ package dclFIBCore;
 
 requires
   vcldb,
+  dcldb,
   vclx,
   designide,
   vclimg,

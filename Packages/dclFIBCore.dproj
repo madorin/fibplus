@@ -136,6 +136,7 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="vcldb.dcp"/>
+        <DCCReference Include="dcldb.dcp"/>
         <DCCReference Include="vclx.dcp"/>
         <DCCReference Include="designide.dcp"/>
         <DCCReference Include="vclimg.dcp"/>
