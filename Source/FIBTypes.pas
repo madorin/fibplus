@@ -106,8 +106,10 @@ function FBBcdToRaw(const Value: TBcd; SQLType, Scale: Integer; Data: Pointer): 
 { TBcd }
 
 // Value = Res * 10^Scale. Returns False if Res does not fit Int64,
-// Scale is set in any case.
+// Scale is set in any case. Zero decimals are dropped when the digits do not fit with them.
 function BcdToInt64Scaled(const Value: TBcd; out Res: Int64; out Scale: Integer): Boolean;
+// Same for INT128 (39 digits)
+function BcdToInt128Scaled(const Value: TBcd; out Res: TFB_I128; out Scale: Integer): Boolean;
 
 { Time zones }
 
@@ -636,7 +638,25 @@ begin
     Res.D[i - 1] := Ord(Value.Coefficient[i]) - Ord('0');
 end;
 
-function BcdToInt64Scaled(const Value: TBcd; out Res: Int64; out Scale: Integer): Boolean;
+// Drops the zero decimals beyond MaxDigits digits (StrToBcd pads an odd number of digits with
+// one). Returns False if the digits still do not fit.
+function DropZeroDecimals(var V: TFBDigits; MaxDigits: Integer): Boolean;
+var
+  Drop: Integer;
+begin
+  Drop := V.Count - MaxDigits;
+  if Drop > -V.Exponent then
+    Drop := -V.Exponent;
+  while (Drop > 0) and (V.D[V.Count - 1] = 0) do
+  begin
+    Dec(V.Count);
+    Inc(V.Exponent);
+    Dec(Drop);
+  end;
+  Result := V.Count <= MaxDigits;
+end;
+
+function BcdToInt64Digits(const Value: TBcd; out Res: Int64; out Scale: Integer): Boolean;
 var
   i, n, Nibble, Count: Integer;
 begin
@@ -671,6 +691,23 @@ begin
     Res := -Res;
   end;
   Result := True;
+end;
+
+function BcdToInt64Scaled(const Value: TBcd; out Res: Int64; out Scale: Integer): Boolean;
+var
+  V: TFBDigits;
+begin
+  Result := BcdToInt64Digits(Value, Res, Scale);
+  if not Result and (Scale < 0) then
+  begin
+    BcdToDigits(Value, V);
+    if DropZeroDecimals(V, 19) then
+    begin
+      Scale := V.Exponent;
+      V.Exponent := 0;
+      Result := DigitsToInt64(V, Res);
+    end;
+  end;
 end;
 
 function DigitsToBcd(var V: TFBDigits; out Res: TBcd): Boolean;
@@ -1038,6 +1075,16 @@ begin
   else if V.Negative then
     Int128Negate(Res);
   Result := True;
+end;
+
+function BcdToInt128Scaled(const Value: TBcd; out Res: TFB_I128; out Scale: Integer): Boolean;
+var
+  V: TFBDigits;
+begin
+  BcdToDigits(Value, V);
+  DropZeroDecimals(V, FBInt128Digits);
+  Scale := V.Exponent;
+  Result := DigitsToInt128(V, Scale, Res);
 end;
 
 function FBDecimalToInt128(const Value: TFBDecimal; Scale: Integer; out Res: TFB_I128): Boolean;
