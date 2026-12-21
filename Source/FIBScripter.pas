@@ -1789,7 +1789,7 @@ begin
   Pending := 0;
   HasMultiByte := False;
   repeat
-    Count := Stream.Read(Buffer[0], Length(Buffer));
+    Count := Integer(Stream.Read(Buffer[0], Length(Buffer)));
     for i := 0 to Count - 1 do
     begin
       B := Buffer[i];

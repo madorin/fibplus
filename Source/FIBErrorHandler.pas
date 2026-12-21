@@ -312,7 +312,7 @@ var
 begin
   Result := '';
   Codes := ErrorValue.ErrorCodes;
-  for I := 0 to High(Codes) - 1 do
+  for I := 0 to Integer(High(Codes)) - 1 do
   begin
     // ErrorArgument reads the first isc_random item
     if Codes[I] = isc_random then

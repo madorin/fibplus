@@ -1027,7 +1027,7 @@ var
 begin
   OrderClauseText := Trim(RemoveComments(OrderText(StartPos, EndPos)));
   Items := SplitTopLevel(OrderClauseText, ',');
-  wc := Length(Items);
+  wc := Integer(Length(Items));
   if wc < 1 then
     Result := null
   else
@@ -2606,7 +2606,7 @@ var
 begin
   Result := '';
   Items := SplitTopLevel(RemoveComments(OrderText), ',');
-  for i := 0 to High(Items) do
+  for i := 0 to Integer(High(Items)) do
   begin
     // expr [COLLATE name] [ASC[ENDING] | DESC[ENDING]] [NULLS FIRST | LAST]
     Item := Items[i];

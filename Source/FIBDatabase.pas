@@ -1133,7 +1133,7 @@ var
   i: Integer;
 begin
   SetLength(Result, List.Count);
-  for i := 0 to High(Result) do
+  for i := 0 to Integer(High(Result)) do
     Result[i] := List.CallBackAddr[i]^;
 end;
 
@@ -2446,7 +2446,7 @@ begin
   end;
 
   Handlers := CopyEventList(FBeforeDisconnectEvents);
-  for i := 0 to High(Handlers) do
+  for i := 0 to Integer(High(Handlers)) do
     if FBeforeDisconnectEvents.IndexOfMethod(Handlers[i]) >= 0 then
       TNotifyEvent(Handlers[i])(Self);
 end;
@@ -2537,7 +2537,7 @@ begin
         FAfterConnectError := AcquireExceptionObject;
     end;
   Handlers := CopyEventList(FAfterConnectEvents);
-  for i := 0 to High(Handlers) do
+  for i := 0 to Integer(High(Handlers)) do
     begin
       if not Connected then
         Break;
@@ -3941,7 +3941,7 @@ begin
       Inc(i, 3);
       if i + L > Length(local_buffer) then
         Break;
-      Result.Add(IntToStr(FClientLibrary.isc_portable_integer(@local_buffer[i], L)));
+      Result.Add(IntToStr(FClientLibrary.isc_portable_integer(@local_buffer[i], Short(L))));
       Inc(i, L);
     end;
 end;
@@ -5239,7 +5239,7 @@ var
     Handlers: TFIBMethodArray;
   begin
     Handlers := CopyEventList(List);
-    for i := 0 to High(Handlers) do
+    for i := 0 to Integer(High(Handlers)) do
       if List.IndexOfMethod(Handlers[i]) >= 0 then
         TFIBEndTransactionEvent(Handlers[i])(Self, Action, Force);
   end;

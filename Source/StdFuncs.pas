@@ -405,7 +405,8 @@ end;
 function Int64ToBCD(Value: Int64; Scale: Integer; var BCD: TBCD): Boolean;
 var
   Rest: Int64;
-  Digit, Index: Integer;
+  Digit: Byte;
+  Index: Integer;
 begin
   // 32 digits, right-aligned; Rest keeps the sign, so Low(Int64) needs no negation
   FillChar(BCD, SizeOf(BCD), 0);
@@ -414,11 +415,11 @@ begin
   Index := 31;
   while Rest <> 0 do
   begin
-    Digit := Abs(Rest mod 10);
+    Digit := Byte(Abs(Rest mod 10));
     if Odd(Index) then
       BCD.Fraction[Index shr 1] := Digit
     else
-      BCD.Fraction[Index shr 1] := BCD.Fraction[Index shr 1] or (Digit shl 4);
+      BCD.Fraction[Index shr 1] := Byte(BCD.Fraction[Index shr 1] or (Digit shl 4));
     Rest := Rest div 10;
     Dec(Index);
   end;

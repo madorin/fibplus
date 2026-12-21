@@ -636,7 +636,7 @@ var
 begin
   Result := True;
   try
-    for i := Low(SQLs) to High(SQLs) do
+    for i := Low(SQLs) to Integer(High(SQLs)) do
     begin
       qry.SQL.Text := SQLs[i];
       qry.ExecQuery;

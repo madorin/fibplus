@@ -3808,7 +3808,7 @@ begin
   else
     for Slot := 1 to 3 do
     begin
-      V := ((Value + 1) shr (Slot * 2 - 1)) and 3;
+      V := Integer(((Value + 1) shr (Slot * 2 - 1)) and 3);
       if V > 0 then
         Include(Result, TFIBTriggerAction(V - 1));
     end;

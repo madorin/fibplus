@@ -2001,7 +2001,7 @@ begin
           if F <> nil then
             begin
               // the collation is in the high byte of the subtype
-              FCollateNumber := Hi(Word(F.SqlSubType));
+              FCollateNumber := Byte(Hi(Word(F.SqlSubType)));
               FCharacterSetName := F.CharacterSet;
             end
           else
@@ -2454,7 +2454,7 @@ begin
           begin
             FSqlSubType := F.SqlSubType;
             // the collation is in the high byte of the subtype
-            FCollateNumber := Hi(Word(F.SqlSubType));
+            FCollateNumber := Byte(Hi(Word(F.SqlSubType)));
             FCharacterSetName := F.CharacterSet;
             FDataSize := F.Size;
           end
@@ -6060,7 +6060,7 @@ begin
   for i := 0 to FRecordCount - 1 do
   begin
     Flags := CachedFlags(i);
-    Flags^ := Flags^ and not cfAppliedToDatabase;
+    Flags^ := Byte(Flags^ and not cfAppliedToDatabase);
   end;
 end;
 
@@ -11267,7 +11267,7 @@ begin
       begin
         Current := TMemoryStream.Create;
         Current.LoadFromStream(s);
-        Result := not CompareMem(Current.Memory, Sent.Memory, Sent.Size);
+        Result := not CompareMem(Current.Memory, Sent.Memory, Integer(Sent.Size));
       end;
   finally
     Current.Free;
@@ -11690,7 +11690,7 @@ begin
             if not(drsInCacheRefresh in FRunState) then
               begin
                 // the new values are not in the database yet
-                rdFlags := rdFlags and not cfAppliedToDatabase;
+                rdFlags := Byte(rdFlags and not cfAppliedToDatabase);
                 case TFIBCachedUpdateStatus(rdFlags and 7) of
                   cusUnmodified:
                     begin
@@ -14308,7 +14308,7 @@ var
   var
     j: Integer;
   begin
-    for j := 0 to High(RecordsInExecBlock) do
+    for j := 0 to Integer(High(RecordsInExecBlock)) do
       MarkApplied(RecordsInExecBlock[j]);
     RecordsInExecBlock := nil;
   end;

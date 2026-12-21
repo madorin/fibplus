@@ -352,7 +352,7 @@ var
 begin
   EnterCriticalSection(FTracesLock);
   try
-    for i := FTraceHead to FTraces.Count - 1 do
+    for i := FTraceHead to Integer(FTraces.Count) - 1 do
       TObject(FTraces[i]).Free;
     FTraces.Clear;
     FTraceHead := 0;
@@ -382,7 +382,7 @@ begin
       end
       else if (FTraceHead >= 256) and (FTraceHead * 2 >= FTraces.Count) then
       begin
-        for i := FTraceHead to FTraces.Count - 1 do
+        for i := FTraceHead to Integer(FTraces.Count) - 1 do
           FTraces[i - FTraceHead] := FTraces[i];
         FTraces.Count := FTraces.Count - FTraceHead;
         FTraceHead := 0;
@@ -406,7 +406,7 @@ begin
   try
     // the traces queued from now on post a message of their own
     FNotifyPosted := False;
-    Count := FTraces.Count - FTraceHead;
+    Count := Integer(FTraces.Count) - FTraceHead;
   finally
     LeaveCriticalSection(FTracesLock);
   end;

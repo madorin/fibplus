@@ -98,7 +98,7 @@ begin
   Synchronizing := False;
   List := TimerList.LockList;
   try
-    for I := 0 to List.Count - 1 do
+    for I := 0 to Integer(List.Count) - 1 do
       if (List.Items[I] <> nil) and (TFIBCustomTimer(List.Items[I]).FHandle = idEvent) then
       begin
         Timer := List.Items[I];
