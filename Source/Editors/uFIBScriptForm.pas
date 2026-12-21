@@ -31,6 +31,9 @@ type
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure FormDestroy(Sender: TObject);
   private
+    FExecuting: Boolean;
+    procedure SetDatabase(Value: TObject);
+    procedure UpdateExecButton;
   protected
     iViewSQL: IFIBSQLTextEditor;
     viewSQL: TWinControl;
@@ -40,8 +43,12 @@ type
     FReadOnly: Boolean;
     procedure ExecProgress(Line: Integer; StatementNo: Integer);
     procedure PrepareForm(ForReadOnly: Boolean = false);
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     destructor Destroy; override;
+    function CloseQuery: Boolean; override;
+    // Brings the window to an SQL editor opened after it
+    procedure Reuse(Database: TObject);
     procedure ChangeScript(const ACaption, s: String);
   end;
 
@@ -84,7 +91,7 @@ begin
   end;
 
   Form.Caption := ACaption;
-  Form.DB := Database;
+  Form.SetDatabase(Database);
   Form.FReadOnly := ForReadOnly;
   Form.PrepareForm(ForReadOnly);
   if Script <> nil then
@@ -122,15 +129,13 @@ type
 
 procedure TFIBScriptForm.PrepareForm(ForReadOnly: Boolean = false);
 begin
-  btnExec.Enabled := Assigned(DB);
   viewSQL := TWinControl(TComponentClass(GetSQLTextEditor).Create(Self));
   ObjSupports(viewSQL, IFIBSQLTextEditor, iViewSQL);
 
   FScripter := expScripter.Create(Self);
   ObjSupports(FScripter, IFIBScripter, iScripter);
   iViewSQL.ReadOnly := FReadOnly;
-  if FReadOnly then
-    btnExec.Enabled := false;
+  UpdateExecButton;
   with THackWinControl(viewSQL) do
   begin
     Parent := Self;
@@ -140,6 +145,49 @@ begin
     SendToBack;
   end;
 
+end;
+
+procedure TFIBScriptForm.UpdateExecButton;
+begin
+  btnExec.Enabled := Assigned(DB) and not FReadOnly and not FExecuting;
+end;
+
+procedure TFIBScriptForm.SetDatabase(Value: TObject);
+begin
+  if DB is TComponent then
+    RemoveFreeNotification(TComponent(DB));
+  DB := Value;
+  if DB is TComponent then
+    FreeNotification(TComponent(DB));
+  UpdateExecButton;
+end;
+
+procedure TFIBScriptForm.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if (Operation = opRemove) and (AComponent = DB) then
+  begin
+    DB := nil;
+    if not (csDestroying in ComponentState) then
+      UpdateExecButton;
+  end;
+end;
+
+procedure TFIBScriptForm.Reuse(Database: TObject);
+begin
+  SetDatabase(Database);
+  // A modal form disables the windows that were open before it
+  EnableWindow(Handle, True);
+  if WindowState = wsMinimized then
+    WindowState := wsNormal;
+  BringToFront;
+  SetFocus;
+end;
+
+// ExecProgress processes messages: the form must not be freed while the script runs
+function TFIBScriptForm.CloseQuery: Boolean;
+begin
+  Result := not FExecuting and inherited CloseQuery;
 end;
 
 procedure TFIBScriptForm.btnSaveClick(Sender: TObject);
@@ -152,7 +200,6 @@ destructor TFIBScriptForm.Destroy;
 begin
   iViewSQL := nil;
   iScripter := nil;
-  frmScript := nil;
   inherited;
 end;
 
@@ -165,11 +212,18 @@ end;
 
 procedure TFIBScriptForm.btnExecClick(Sender: TObject);
 begin
-  SetObjectProp(FScripter, 'Database', DB);
-  AssignStringsToProp(FScripter, 'Script', iViewSQL.Lines.Text);
-  iScripter.SetOnStatExec(ExecProgress);
-  iScripter.ExecuteScript();
-  StatusBar1.SimpleText := ''
+  FExecuting := True;
+  UpdateExecButton;
+  try
+    SetObjectProp(FScripter, 'Database', DB);
+    AssignStringsToProp(FScripter, 'Script', iViewSQL.Lines.Text);
+    iScripter.SetOnStatExec(ExecProgress);
+    iScripter.ExecuteScript();
+  finally
+    FExecuting := False;
+    StatusBar1.SimpleText := '';
+    UpdateExecButton;
+  end;
 end;
 
 procedure TFIBScriptForm.ExecProgress(Line, StatementNo: Integer);

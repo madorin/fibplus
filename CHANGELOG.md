@@ -175,6 +175,11 @@
   was disabled, since 8.0.0: unloading `dclFIBCore` changed the SQL file extensions in the editor
   options of the IDE. They are added at the first **Edit in code editor** now, instead of when the
   package is loaded, and stay ([#113](https://github.com/madorin/fibplus/issues/113)).
+- Closing the script window of the SQL editor while a script was running freed it under the running
+  script and raised an access violation, also in 7.9. It stays open until the script ends. The
+  window also outlives the SQL editor: it no longer uses a database freed meanwhile, and the
+  **Run SQLScript** button of another editor gives it the database of that editor. After a script that
+  failed the status bar no longer shows its progress.
 
 ## [8.0.1] - 2026-12-01
 
