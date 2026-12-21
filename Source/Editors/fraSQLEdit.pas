@@ -1917,7 +1917,7 @@ procedure TfSQLEdit.btnSQLScriptClick(Sender: TObject);
 begin
   if frmScript1 <> nil then
   begin
-    frmScript1.SetFocus;
+    frmScript1.Reuse(FDatabase);
     Exit;
   end;
   ShowScriptEx('Script execute form', FDatabase, nil, False, True, 1);

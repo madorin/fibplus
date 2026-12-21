@@ -130,6 +130,11 @@
 
 #### IDE, editors and packages
 
+- Closing the script window of the SQL editor while a script was running freed it under the
+  running script and raised an access violation. It stays open until the script ends. The window
+  also outlives the SQL editor: it no longer uses a database freed meanwhile, and the
+  **Run SQLScript** button of another editor gives it the database of that editor. After a script
+  that failed the status bar no longer shows its progress.
 - The design packages of Delphi 6, 7, 2005 and 10 Seattle and later did not require `dcldb`, whose
   units install the registration of field classes. When the IDE loaded the FIBPlus package before
   it, which Delphi 13 can do, the registration failed with "Invalid field registration" and no
