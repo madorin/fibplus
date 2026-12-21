@@ -2457,6 +2457,11 @@ var
     Result := (RawName = 'DB_KEY') or (RawName = 'RDB$DB_KEY');
   end;
 
+  function Encode(const Text: string): FIBByteString;
+  begin
+    Result := EncodeValue(FQuery.Database, FQuery, Name, Text, CodePage);
+  end;
+
 begin
   sSQLType := ServerSQLType;
   sSubType := ServerSQLSubType;
@@ -2533,7 +2538,7 @@ begin
       if IsMacro or Provisional then
         vValue := Ansistring(PWideString(aValue)^)
       else
-        vValue := EncodeString(PWideString(aValue)^, CodePage);
+        vValue := Encode(PWideString(aValue)^);
     end;
   end
   else if CodePage = FIBCodePageUTF8 then
@@ -2555,9 +2560,9 @@ begin
     else
 {$ENDIF}
     if Length(FWideTempValue) = 0 then
-      vValue := EncodeString(string(PAnsiString(aValue)^), CodePage)
+      vValue := Encode(string(PAnsiString(aValue)^))
     else
-      vValue := EncodeString(FWideTempValue, CodePage);
+      vValue := Encode(FWideTempValue);
   end
   else
     vValue := PAnsiString(aValue)^;
@@ -4410,9 +4415,9 @@ begin
     if DisableEncodingSQLText then
       FPreparedSQL := Ansistring(FProcessedSQL)
     else if SQLKind = skDDL then
-      FPreparedSQL := EncodeString(FProcessedSQL, Database.Capabilities.MetadataCodePage)
+      FPreparedSQL := EncodeSQLText(FProcessedSQL, Database.Capabilities.MetadataCodePage)
     else
-      FPreparedSQL := EncodeString(FProcessedSQL, Database.Capabilities.CodePage);
+      FPreparedSQL := EncodeSQLText(FProcessedSQL, Database.Capabilities.CodePage);
   FCodePageApplied := True;
 end;
 

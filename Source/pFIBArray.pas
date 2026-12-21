@@ -641,7 +641,7 @@ begin
   case FElementType of
     blr_text, blr_varying:
       begin
-        S := EncodeString(VarToStr(Value), FElementCodePage);
+        S := EncodeValue(FDatabase, nil, FFieldName, VarToStr(Value), FElementCodePage);
         // blanks beyond the length are dropped, as the server does
         if Length(S) > FElementLength then
         begin

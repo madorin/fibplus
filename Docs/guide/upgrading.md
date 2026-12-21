@@ -120,7 +120,7 @@ ALTER TABLE FIB$APP_STATISTICS ALTER ATTACHMENT_ID TYPE BIGINT;
 
 Text goes through the code page of its column's character set. These changes can affect data that was stored with a wrong character set or through a mismatched connection.
 
-- A character that the target code page cannot hold raises `Cannot transliterate character between character sets`, for values and for SQL text. Before, it was sent as `?` or as a look-alike. For example, `ș` and `ț` with a comma (Romanian Standard keyboard) do not exist in `WIN1250` and `WIN1252`. Use `UTF8` or another keyboard layout.
+- A character that the target code page cannot hold raises `Cannot transliterate the character` for field and parameter values. Before, it was sent as `?` or as a look-alike. For example, `ș` and `ț` with a comma (Romanian Standard keyboard) do not exist in `WIN1250` and `WIN1252`. Use `UTF8` or another keyboard layout, or set `UnsupportedChars` (7.9.4+) to `ucReplaceSimilar` for the old behavior; see [Unsupported characters](connections.md#unsupported-characters).
 - A `NONE` connection decodes a column with its declared character set. Text that was written in another code page, for example cp1250 into a `WIN1252` column, now shows as stored. Repair such data by reinterpreting the bytes:
 
   ```sql

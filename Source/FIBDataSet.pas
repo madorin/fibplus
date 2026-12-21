@@ -1918,6 +1918,17 @@ begin
   end
 end;
 
+function EncodeFieldValue(Field: TField; const Value: string; CodePage: Word): FIBByteString;
+var
+  Database: TFIBDatabase;
+begin
+  if Field.DataSet is TFIBCustomDataSet then
+    Database := TFIBCustomDataSet(Field.DataSet).Database
+  else
+    Database := nil;
+  Result := EncodeValue(Database, Field.DataSet, Field.FieldName, Value, CodePage);
+end;
+
 const
   vEmptyStrBuffer: PAnsiChar = #0;
 
@@ -1999,7 +2010,7 @@ begin
           if (Count > 0) and (Count < Length(Value)) and (Value[Count] >= #$D800) and (Value[Count] <= #$DBFF) then
             Dec(Count);
 {$ENDIF}
-          Bytes := EncodeString(Copy(Value, 1, Count), CodePage);
+          Bytes := EncodeFieldValue(Self, Copy(Value, 1, Count), CodePage);
           Excess := Length(Bytes) - (DataSize - 1);
           if Excess <= 0 then
             Break;
@@ -2818,9 +2829,9 @@ begin
   CodePage := BlobCodePage;
   if CodePage <> FIBCodePageSystem then
 {$IFDEF D2009+}
-    SetAsAnsiString(EncodeString(Value, CodePage))
+    SetAsAnsiString(EncodeFieldValue(Self, Value, CodePage))
 {$ELSE}
-    inherited SetAsString(EncodeString(Value, CodePage))
+    inherited SetAsString(EncodeFieldValue(Self, Value, CodePage))
 {$ENDIF}
   else
     inherited SetAsString(Value)

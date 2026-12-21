@@ -2,6 +2,20 @@
 
 ## [7.9.4] - Unreleased
 
+### Added
+
+- `TFIBDatabase.UnsupportedChars` (Delphi 2009 and later): what to do with a character of a
+  field, parameter or array value that the target code page lacks. `ucRaise` (default) raises as
+  before, `ucReplaceSimilar` stores the closest character as FIBPlus did before 7.9.1, `ucReplace`
+  stores `?` ([#134](https://github.com/madorin/fibplus/issues/134)). See
+  [Unsupported characters](Docs/guide/connections.md#unsupported-characters).
+
+### Changed
+
+- The error "Cannot transliterate" names the character, its position, and the field or parameter,
+  instead of quoting the value
+  ([#134](https://github.com/madorin/fibplus/issues/134)).
+
 ### Fixed
 
 #### Connection and transactions
@@ -46,6 +60,12 @@
   `isc_delete_user` and `isc_modify_user` called address 0: they were never loaded. They are
   loaded now when the client library has them, and raise an exception otherwise, as
   `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are loaded now too.
+
+#### Character sets
+
+- A character that the code page of the connection lacks, in a literal or a comment of the SQL
+  text, failed the whole statement with "Cannot transliterate character" since 7.9.1. The text is
+  converted again as before: such a character becomes its closest one or `?`.
 
 #### Datasets and fields
 

@@ -105,7 +105,7 @@ resourcestring
   SEInvalidCharsetData                  = 'Invalid data charset  %s. Need charset %s';
   SErrorInProc                          = 'Error in %s procedure %s ';
   SCodePageNotAvailable                 = 'Code page %d is not available on this system';
-  SCannotTransliterate                  = 'Cannot transliterate character between character sets: "%s" to code page %d';
+  SCannotTransliterate                  = 'Cannot transliterate the character "%s" (U+%s) at position %d of %s to code page %d';
 
 implementation
 

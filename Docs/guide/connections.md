@@ -173,7 +173,7 @@ The connection character set tells the server in which encoding it exchanges tex
 Database.ConnectParams.CharSet := 'UTF8';
 ```
 
-Use a character set that can hold all the characters of your users. `UTF8` can hold all of them. The server converts text between the column character set and the connection character set, except for `NONE` and `OCTETS` columns. A character that the target code page cannot hold raises `EFIBClientError` with the message "Cannot transliterate character between character sets", for example a character outside a `WIN1252` connection, instead of being replaced by `?`.
+Use a character set that can hold all the characters of your users. `UTF8` can hold all of them. The server converts text between the column character set and the connection character set, except for `NONE` and `OCTETS` columns. For a character that the target code page does not have, see [Unsupported characters](#unsupported-characters).
 
 FIBPlus converts text between Delphi strings and bytes through the code page of the character set. `Database.Capabilities` reports what it uses for the current connection: `AttachmentCharSetID`, `CodePage`, `MetadataCodePage`, and `TextCodePage` and `BlobCodePage` for a column character set ID. The members are described in [Capabilities](../reference/TFIBDatabase.md#capabilities). A dataset gives the same for its fields: `StringFieldCharSetID`, `StringFieldCodePage`, `BlobFieldCodePage` (see [TFIBDataSet](../reference/TFIBDataSet.md)). The unit `FIBCharSets` converts between IDs, names, and code pages:
 
@@ -204,6 +204,34 @@ On a `NONE` connection to *Firebird 2.1+* with ODS 11.1 or later, DDL and the na
 - Before Delphi 2009, FIBPlus converts only UTF-8; other code pages are passed through.
 - The code page must exist on the system; if it does not, an error "Code page %d is not available on this system" is raised.
 - When the server does not report the connection character set (always on InterBase), `CodePage` comes from `ConnectParams.CharSet`: UTF-8 for `UTF8` and `UNICODE_FSS`, else the system code page.
+
+### Unsupported characters
+
+A `WIN1250` column cannot store `∅` or an emoji. By default, FIBPlus raises `EFIBClientError` when such a value is assigned to a field, or sent as a parameter, as the server does. The message names the character, its position, the field or parameter, and the code page:
+
+```
+Cannot transliterate the character "∅" (U+2205) at position 3 of Orders.NOTE to code page 1250
+```
+
+To store these characters, declare the column with `UTF8` and connect with `UTF8`. A `UTF8` connection alone is not enough: the server converts the text to the character set of the column and raises its own error.
+
+To store the text without them, set `UnsupportedChars` of the `TFIBDatabase` (*Delphi 2009+*):
+
+```delphi
+Database.UnsupportedChars := ucReplaceSimilar;
+```
+
+| Value | `5 m²` in `WIN1250` | An emoji |
+|-------|---------------------|----------|
+| `ucRaise` (default) | Error | Error |
+| `ucReplaceSimilar` | `5 m2` | `??` |
+| `ucReplace` | `5 m?` | `??` |
+
+The original character is lost with both replacements. `ucReplaceSimilar` can also change the meaning: `∅` becomes `Ř` in `WIN1250`.
+
+Two paths of `NONE` columns still replace the character without an error, whatever the property says: text BLOB fields, and parameters set before the query is prepared.
+
+The property does not apply to the text that the server converts, nor to the text of the SQL statement: a literal or a comment gets the closest character or `?`. Pass values as parameters.
 
 ## Client library
 

@@ -2882,7 +2882,7 @@ begin
 
   // the limit is in bytes of the text sent to the server
 {$IFDEF D2009+}
-  Size := Length(EncodeString(s, Database.Capabilities.CodePage));
+  Size := Length(EncodeSQLText(s, Database.Capabilities.CodePage));
 {$ELSE}
   Size := Length(s);
 {$ENDIF}
@@ -3012,7 +3012,7 @@ var
       Result := SQLStringLiteral(S)
     else
     begin
-      Bytes := EncodeString(S, CodePage);
+      Bytes := EncodeValue(Database, Field.DataSet, Field.FieldName, S, CodePage);
       Result := '_' + CharSetName + ' ' + SQLHexLiteral(Pointer(Bytes)^, Length(Bytes));
     end;
   end;
