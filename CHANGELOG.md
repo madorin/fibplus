@@ -108,6 +108,10 @@
   and later: the count query puts `SelectSQL` in a derived table, which needs a distinct name for
   every column. The count query names the columns itself now
   ([#127](https://github.com/madorin/fibplus/pull/127)).
+- A detail linked to a binary BLOB field of its master was not opened again when only the BLOB
+  changed, so it kept the rows of the previous master row. The dataset keeps a copy of each BLOB
+  it sent as a master parameter, until it closes, and compares the BLOB of the current master row
+  with it ([#123](https://github.com/madorin/fibplus/pull/123)).
 
 #### Schema cache
 
