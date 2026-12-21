@@ -70,8 +70,6 @@ procedure SaveModule(Component: TComponent; const PropName: string); overload;
 function CloseModule(const Ident: string): Boolean; overload;
 function CloseModule(Component: TComponent; const PropName: string): Boolean; overload;
 
-procedure SetSQLPropertiesHighlights;
-
 implementation
 
 uses
@@ -295,6 +293,41 @@ begin
   Result := CloseModule(PropModuleIdent(Component, PropName));
 end;
 
+function AddSQLPropertyExtensions(const Extensions: string): string;
+const
+  SQLPropertyExtensions: array[0..4] of string =
+    ('selectsql', 'insertsql', 'deletesql', 'refreshsql', 'updatesql');
+var
+  I: Integer;
+begin
+  Result := Extensions;
+  for I := Low(SQLPropertyExtensions) to High(SQLPropertyExtensions) do
+    if Pos(';' + SQLPropertyExtensions[I] + ';', ';' + LowerCase(Result) + ';') = 0 then
+    begin
+      if (Result <> '') and (Result[Length(Result)] <> ';') then
+        Result := Result + ';';
+      Result := Result + SQLPropertyExtensions[I];
+    end;
+end;
+
+// Never undone: changing the edit options while the package unloads crashes the IDE on exit
+procedure EnableSQLPropertiesHighlighting;
+var
+  EditorServices: IOTAEditorServices;
+  EditOptions: IOTAEditOptions;
+  OldExtensions, NewExtensions: string;
+begin
+  if not Supports(BorlandIDEServices, IOTAEditorServices, EditorServices) then
+    Exit;
+  EditOptions := EditorServices.GetEditOptionsForFile('*.SQL');
+  if EditOptions = nil then
+    Exit;
+  OldExtensions := EditOptions.Extensions;
+  NewExtensions := AddSQLPropertyExtensions(OldExtensions);
+  if NewExtensions <> OldExtensions then
+    EditOptions.Extensions := NewExtensions;
+end;
+
 function CreatePropInCode(Component: TComponent; const PropName: string; PropValue: TStrings; aModified: Boolean): Boolean;
 var
   Ident: string;
@@ -342,6 +375,8 @@ begin
   if not Assigned(PropValue) then
     Exit;
 
+  EnableSQLPropertiesHighlighting;
+
   Stream := TStringStream.Create('');
   PropValue.SaveToStream(Stream);
   Stream.Position := 0;
@@ -360,40 +395,8 @@ begin
   end;
 end;
 
-const
-  SQLProps = ';selectsql;insertsql;deletesql;refreshsql;updatesql;';
-
 var
-  SQLPropsAdded: Boolean = False;
   ToCodeEditorInstance: TFIBToCodeEditor;
-
-procedure SetSQLPropertiesHighlights;
-begin
-  if Assigned(BorlandIDEServices) then
-    with (BorlandIDEServices as IOTAEditorServices).GetEditOptionsForFile
-      ('*.SQL') do
-    begin
-      if Pos(SQLProps, Extensions) = 0 then
-      begin
-        Extensions := Extensions + SQLProps;
-        SQLPropsAdded := True;
-      end;
-    end;
-end;
-
-procedure ResetSQLPropertiesHighlights;
-var
-  P: Integer;
-begin
-  if SQLPropsAdded and Assigned(BorlandIDEServices) then
-    with (BorlandIDEServices as IOTAEditorServices).GetEditOptionsForFile
-      ('*.SQL') do
-    begin
-      P := Pos(SQLProps, Extensions);
-      if P > 0 then
-        Extensions := Copy(Extensions, 1, P - 1) + Copy(Extensions, P + Length(SQLProps), MaxInt);
-    end;
-end;
 
 { TFIBToCodeEditor }
 
@@ -406,15 +409,10 @@ initialization
 
 ToCodeEditorInstance := TFIBToCodeEditor.Create(nil);
 StringsToCodeEditor := ToCodeEditorInstance;
-SetSQLPropertiesHighlights;
 
 finalization
 
 StringsToCodeEditor := nil;
 FreeAndNil(ToCodeEditorInstance);
-try
-  ResetSQLPropertiesHighlights;
-except
-end;
 
 end.

@@ -153,6 +153,10 @@
   classes. When the IDE loaded `dclFIBCore` before it, which Delphi 13 can do, the registration
   failed with "Invalid field registration" and no component appeared on the palette
   ([#112](https://github.com/madorin/fibplus/issues/112)).
+- Delphi 13 could crash or hang with an access violation when it was closed, or when the package
+  was disabled, since 8.0.0: unloading `dclFIBCore` changed the SQL file extensions in the editor
+  options of the IDE. They are added at the first **Edit in code editor** now, instead of when the
+  package is loaded, and stay ([#113](https://github.com/madorin/fibplus/issues/113)).
 
 ## [8.0.1] - 2026-12-01
 
