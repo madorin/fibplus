@@ -88,6 +88,9 @@ type
     ResultBuffer: PAnsiChar;
     // Local use variables
     Signal: TSimpleEvent;
+    // 2026-12-24: Ertan
+    // Set by the client callback before waking this registration.
+    FConnectionLost: Boolean;
     EventsReceived, FirstTime: Boolean;
     EventGroup, EventCount: Integer;
     Parent: TFIBCustomEventAlerter;
@@ -159,7 +162,19 @@ uses
 // call the event handler in the main thread -- making it totally VCL safe!
 procedure EventCallback(P: Pointer; Length: SIB_UShort; Updated: PAnsiChar); cdecl;
 begin
-  if (Assigned(P) and Assigned(Updated)) then
+  // 2026-12-24: Ertan
+  // Firebird also sends (0, nil) when cancelling a subscription.
+  if not Assigned(P) then
+    Exit;
+  if not Assigned(Updated) then
+  begin
+    if Length = 0 then
+    begin
+      TFIBEventAlerterThread(P).FConnectionLost := True;
+      TFIBEventAlerterThread(P).Signal.SetEvent;
+    end;
+  end
+  else
   begin
     TFIBEventAlerterThread(P).UpdateResultBuffer(Length, Updated);
     TFIBEventAlerterThread(P).SignalEvent;
@@ -200,7 +215,9 @@ end;
 // stub for synchronizing with main thread
 procedure TFIBEventAlerterThread.SIBCancelEvents;
 begin
-  ResultStatus := SIB_CancelEvents(FClientLibrary, @StatusVector, @DB, @EventID);
+  // A failed worker may outlive the attachment it used to register.
+  if not FConnectionLost then
+    ResultStatus := SIB_CancelEvents(FClientLibrary, @StatusVector, @DB, @EventID);
   SIBFree
 end;
 
@@ -461,19 +478,24 @@ function TFIBEventAlerterThread.HandleException: Boolean;
 begin
   // if a thread exception has already occurred, then
   // don't show another one; a thread the alerter stopped reports nothing
-  if not FDetached and not Parent.ThreadException then
-  begin
-    Result := True;
+  Result := False;
+  if FDetached then
+    Exit;
+  // Only one group may synchronize an error for this registration.
+  Parent.FLock.Enter;
+  try
+    if FDetached or Parent.ThreadException then
+      Exit;
     Parent.ThreadException := True;
-    // reported by ReportException, after Execute has left the except block
-    if not (ExceptObject is EAbort) then
-    begin
-      FExceptObject := TObject(AcquireExceptionObject);
-      FExceptAddr := ExceptAddr;
-    end;
-  end
-  else
-    Result := False;
+    Result := True;
+  finally
+    Parent.FLock.Leave;
+  end;
+  if not (ExceptObject is EAbort) then
+  begin
+    FExceptObject := TObject(AcquireExceptionObject);
+    FExceptAddr := ExceptAddr;
+  end;
 end;
 
 // calls OnError after the alerter has cancelled the registrations of the failed thread
@@ -506,6 +528,11 @@ begin
     begin
       // wait for an event to be signaled
       Signal.WaitFor(INFINITE);
+      // Termination wins over a simultaneous disconnect or cancellation.
+      if Terminated then
+        Break;
+      if FConnectionLost then
+        raise EFIBEventAlerterError.Create('Firebird event connection lost');
       if EventsReceived then
       begin
         // handle any events that were received
@@ -534,7 +561,9 @@ end;
 
 procedure TFIBEventAlerterThread.DoTerminate;
 begin
-  if not FDetached then
+  // ThreadFailed owns all groups of a lost connection. Synchronizing
+  // another ThreadEnded here can block the main thread waiting for it.
+  if not FDetached and not FConnectionLost then
     inherited DoTerminate;
 end;
 
