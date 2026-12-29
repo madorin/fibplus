@@ -144,8 +144,12 @@ end;
 
 procedure TFIBEventAlerter.AfterConnect(Sender: TObject);
 begin
+ // a lost connection closes without BeforeDisconnect
+ Registered := False;
+ // the new attachment can get the handle of the lost one
+ FLostHandle := nil;
  if ((not (csDesigning in ComponentState)) and Assigned(FDatabase)) then
- if (FAutoRegister and (not Registered)) then   RegisterEvents;
+ if FAutoRegister then   RegisterEvents;
 end;
 
 procedure TFIBEventAlerter.BeforeDisconnect(Sender: TObject);

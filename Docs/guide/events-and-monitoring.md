@@ -83,12 +83,49 @@ With `AutoRegister` set, the alerter registers its events after the database con
 
 The first notification after a registration only initializes the event buffers. It does not call `OnEventAlert`.
 
+### Lost event connection
+
+The server sends the events through a second network connection. A firewall or a router can close it while the main connection keeps working. The alerter then cancels the registrations and calls `OnError` with `EFIBEventAlerterError` "The event connection to the server was lost". The same happens when the whole connection is lost.
+
+The client library opens the event connection once per attachment, so `RegisterEvents` raises `EFIBEventAlerterError` until the database is reconnected. Events posted in the meantime are not delivered: read the data again after the reconnect.
+
+Closing a database ends its transactions and closes its datasets. To keep the working connection open, give the alerter its own `TFIBDatabase` and let its restore timer connect again. The sample uses one named `EventDatabase`, with `UseLoginPrompt` `False` and `WaitForRestoreConnect` `5000` (milliseconds between two attempts). `AutoRegister` is `False`, so that a failed registration is tried again too:
+
+```delphi
+procedure TMainForm.RestartEvents;
+begin
+  EventDatabase.ForceClose;
+  EventDatabase.WaitRestoreConnect;
+end;
+
+procedure TMainForm.EventAlerterError(Sender: TObject; E: Exception);
+begin
+  RestartEvents;
+end;
+
+procedure TMainForm.EventDatabaseAfterRestoreConnect(Database: TFIBDatabase);
+begin
+  try
+    EventAlerter.RegisterEvents;
+  except
+    on EFIBEventAlerterError do // unit SIBGlobals
+    begin
+      RestartEvents;
+      Exit;
+    end;
+  end;
+  RefreshOrders;
+end;
+```
+
+`RefreshOrders` reads the data that the lost events announced. The timer connects in the main thread, which waits when the server does not answer. A connection that a network device drops without closing it is noticed only when the TCP keepalive of the operating system fails.
+
 ### Errors and pitfalls
 
 - `RegisterEvents` raises `EFIBEventAlerterError` when the events are already registered, and when no database is assigned or the database is not connected.
 - `UnRegisterEvents` raises `EFIBEventAlerterError` when the events are not registered. Setting `Registered := False` ignores that error.
 - `RegisterEvents` queues the first events in the calling thread, so an error of the server (an invalid database handle, an events port that can't be reached) raises `EFIBEventAlerterError` from `RegisterEvents` or `Registered := True`, and nothing stays registered. With `AutoRegister` the error raises from `Database.Open` after the connect is complete (the other connect handlers, the components and the schema cache have run), and the database stays connected. Changing `Events` or `Database` of a registered alerter registers again and can raise the same error.
-- When a running event thread fails, the alerter cancels all registrations and calls `OnError`, in the main thread when `VCLSynchronize` is `True`. `Registered` is already `False` in the handler: call `RegisterEvents` there to register again (`UnRegisterEvents` raises "Events not registered"). Without a handler the error goes to `Classes.ApplicationHandleException` in the main thread (`Application.OnException` or the error dialog); with `VCLSynchronize = False`, or in a program without an application object, it is shown with `SysUtils.ShowException` in the event thread, so an application whose main thread does not process messages does not block the event thread.
+- When a running event thread fails, the alerter cancels all registrations and calls `OnError`, in the main thread when `VCLSynchronize` is `True`. `Registered` is already `False` in the handler (`UnRegisterEvents` raises "Events not registered"). Without a handler the error goes to `Classes.ApplicationHandleException` in the main thread (`Application.OnException` or the error dialog); with `VCLSynchronize = False`, or in a program without an application object, it is shown with `SysUtils.ShowException` in the event thread, so an application whose main thread does not process messages does not block the event thread.
 
 ## Error handling
 

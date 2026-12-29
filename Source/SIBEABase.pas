@@ -30,6 +30,8 @@ type
     FThreads: TList;
     FEndedThreads: TList;
     FNativeHandle: SIB_DBHandle;
+    // the client accepts registrations on this attachment, but never delivers their events
+    FLostHandle: SIB_DBHandle;
     FVCLSynchro: Boolean;
     // guards FThreads and FEndedThreads, changed by event threads when VCLSynchronize is False
     FLock: TCriticalSection;
@@ -44,6 +46,7 @@ type
     procedure DetachThreads(Threads: TList);
     procedure StopThreads;
     procedure StopThread(Thread: TFIBEventAlerterThread);
+    procedure KeepBlockedThread(Thread: TFIBEventAlerterThread);
     function ThreadFailed(Thread: TFIBEventAlerterThread): Boolean;
   protected
     { Protected declarations }
@@ -95,6 +98,7 @@ type
     FExceptObject: TObject;
     FExceptAddr: Pointer;
     FVCLSynchro: Boolean;
+    FSynchronizeCalls: Boolean;
     FQueued: Boolean;
     // removed from the thread list by the alerter: it ends without calling ThreadEnded
     FDetached: Boolean;
@@ -119,12 +123,14 @@ type
     procedure UnRegisterEvents; virtual;
     procedure QueueEvents; virtual;
     procedure ProcessEvents; virtual;
+    procedure DeliverEvents;
     function GetIBErrorString: string; virtual;
     procedure SIBQueEvents; virtual;
     procedure SIBInterpretError; virtual;
     procedure SIBEventCounts; virtual;
     procedure SIBFree; virtual;
     procedure SIBCancelEvents; virtual;
+    procedure CancelEvents;
     procedure SIBEventBlock; virtual;
     procedure DoEvent; virtual;
     procedure DoHandleException; virtual;
@@ -325,8 +331,13 @@ end;
 // stub for synchronizing with main thread
 procedure TFIBEventAlerterThread.SIBCancelEvents;
 begin
-  ResultStatus := SIB_CancelEvents(FClientLibrary, @StatusVector, @DB, @EventID);
+  CancelEvents;
   SIBFree
+end;
+
+procedure TFIBEventAlerterThread.CancelEvents;
+begin
+  ResultStatus := SIB_CancelEvents(FClientLibrary, @StatusVector, @DB, @EventID);
 end;
 
 // stub for synchronizing with main thread
@@ -422,7 +433,7 @@ begin
   if not Terminated then
   begin
     Signal.ResetEvent;
-    if FVCLSynchro then
+    if FSynchronizeCalls then
       CallInMainThread(SIBQueEvents)
     else
       SIBQueEvents;
@@ -452,19 +463,29 @@ begin
 {$ENDIF}
 end;
 
-// call the event handler for any events received
 procedure TFIBEventAlerterThread.ProcessEvents;
-var
-  i: Integer;
 begin
   // find out how many and which events occured
   if Terminated then
     Exit;
 
-  if FVCLSynchro then
+  if FSynchronizeCalls then
     CallInMainThread(SIBEventCounts)
   else
     SIBEventCounts;
+  // before the handlers: the client reports a lost connection only to queued events
+  try
+    QueueEvents;
+  finally
+    DeliverEvents;
+  end;
+end;
+
+// call the event handler for any events received
+procedure TFIBEventAlerterThread.DeliverEvents;
+var
+  i: Integer;
+begin
   // the first time we come in here is a bogus initialization call, so don't
   // actually do anything
   if (Assigned(Parent.FOnEventAlert) and (not FirstTime)) then
@@ -630,12 +651,7 @@ begin
       if Terminated then
         Break;
       if EventsReceived then
-      begin
-        // handle any events that were received
         ProcessEvents;
-        // queue the events
-        QueueEvents;
-      end;
       if FConnectionLost and not Terminated then
         raise EFIBEventAlerterError.Create(SFIBEventConnectionLost);
     end;
@@ -675,6 +691,7 @@ begin
   EventGroup := EventGrp;
   OnTerminate := TermEvent;
   FVCLSynchro := aVCLSynchro;
+  FSynchronizeCalls := aVCLSynchro and not FIBClientThreadSafe(ClientLibrary.Version);
 end;
 
 destructor TFIBEventAlerterThread.Destroy;
@@ -727,13 +744,18 @@ end;
 procedure TFIBCustomEventAlerter.DetachThreads(Threads: TList);
 var
   Index: TFIBListIndex;
+  Thread: TFIBEventAlerterThread;
 begin
   FLock.Enter;
   try
     for Index := 0 to FThreads.Count - 1 do
     begin
-      TFIBEventAlerterThread(FThreads[Index]).FDetached := True;
-      Threads.Add(FThreads[Index]);
+      Thread := TFIBEventAlerterThread(FThreads[Index]);
+      Thread.FDetached := True;
+      // only here: a cancel can send nil to the other threads too
+      if Thread.FConnectionLost then
+        FLostHandle := Thread.DB;
+      Threads.Add(Thread);
     end;
     FThreads.Clear;
   finally
@@ -746,7 +768,7 @@ procedure TFIBCustomEventAlerter.StopThread(Thread: TFIBEventAlerterThread);
 begin
   Thread.SignalTerminate;
   if Thread.BlockedByCaller then
-    AddEndedThread(Thread)
+    KeepBlockedThread(Thread)
   else
   begin
     Thread.WaitFor;
@@ -818,6 +840,14 @@ begin
   end;
 end;
 
+// freed by FreeEndedThreads after the handler has returned; the registration ends now, while the
+// database is connected
+procedure TFIBCustomEventAlerter.KeepBlockedThread(Thread: TFIBEventAlerterThread);
+begin
+  Thread.CancelEvents;
+  AddEndedThread(Thread);
+end;
+
 // cancels the registrations after an error of Thread; False when they were already cancelled
 function TFIBCustomEventAlerter.ThreadFailed(Thread: TFIBEventAlerterThread): Boolean;
 var
@@ -834,12 +864,12 @@ begin
       begin
         DetachThreads(Others);
         Others.Delete(Others.IndexOf(Thread));
-        // freed by FreeEndedThreads after the handler has returned
-        FEndedThreads.Add(Thread);
       end;
     finally
       FLock.Leave;
     end;
+    if Result then
+      KeepBlockedThread(Thread);
     for Index := Others.Count - 1 downto 0 do
       StopThread(TFIBEventAlerterThread(Others[Index]));
   finally
@@ -862,6 +892,8 @@ begin
     DBH := NativeHandle;
     if (FEvents.Count > 0) then
     begin
+      if Assigned(FLostHandle) and (DBH = FLostHandle) then
+        raise EFIBEventAlerterError.Create(SFIBEventReconnectRequired);
       try
         for i := 0 to ((FEvents.Count - 1) div FIBMaxEventBlock) do
         begin

@@ -161,12 +161,14 @@
 
 - `TFIBEventAlerter` reports the loss of the event connection to `OnError` and cancels the
   registrations. It stayed registered and received no more events, without an error, also when the
-  whole connection was lost
+  whole connection was lost. `RegisterEvents` raises until the database is reconnected, because the
+  client accepts registrations on that attachment but never delivers their events
   ([#136](https://github.com/madorin/fibplus/pull/136), thanks to Ertan Kucukoglu). See
   [Upgrading](Docs/guide/upgrading.md#lost-event-connection).
 - Unregistering the events, closing the database or freeing the alerter in `OnEventAlert`,
   `OnError` or another synchronized call could hang the application, when the alerter had more than
   15 events or the database several alerters.
+- After a lost connection was restored, an alerter with `AutoRegister` could stay without events.
 
 #### Schema cache
 
