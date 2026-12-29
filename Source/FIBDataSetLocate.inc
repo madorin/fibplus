@@ -165,12 +165,22 @@ begin
     Exit;
   end;
   Result := StringFieldCodePage(Field);
-  // ftString of the system code page: as bytes
   if IsSystemCodePage(Result) then
+  begin
+    Result := Word(DefaultSystemCodePage);
     if Field.DataType = ftString then
-      Result := 0
-    else
-      Result := Word(DefaultSystemCodePage);
+    begin
+      {$IFDEF UNICODE_TO_STRING_FIELDS}
+      // 2026-12-29: Ertan
+      // Keep the code page when CompareValues decodes the field as Unicode.
+      // Zero selects byte comparison or falls back to UTF-8 on the Unicode path.
+      if (Options - [eloInFetchedRecords] <> []) and
+        (StringFieldCharSetID(Field) <> OCTETS_CHARSET_ID) then
+        Exit();
+      {$ENDIF}
+      Result := 0;
+    end;
+  end;
 end;
 
 function IsVisibleRecord:Boolean;
