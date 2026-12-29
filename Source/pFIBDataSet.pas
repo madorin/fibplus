@@ -1289,6 +1289,15 @@ begin
       (KeyFields <> '') and (UpdateTableName <> '');
 end;
 
+// Size of a field in a saved dataset: it describes the column, not the buffer of the field
+function StreamFieldSize(Field: TField): Integer;
+begin
+  if (Field is TFIBWideStringField) and (Field.FieldKind = fkData) then
+    Result := TFIBWideStringField(Field).ServerSize
+  else
+    Result := Field.DataSize;
+end;
+
 procedure TpFIBDataSet.SaveToStream(Stream: TStream; SeekBegin: boolean; AddInfo: Ansistring = '');
 var
   i, fc, fs: integer;
@@ -1343,7 +1352,7 @@ begin
     WriteBuffer(fc, SizeOf(integer));
     for i := 0 to Pred(fc) do
     begin
-      fs := Fields[i].DataSize;
+      fs := StreamFieldSize(Fields[i]);
       WriteBuffer(fs, SizeOf(integer));
       WriteBuffer(Fields[i].DataType, SizeOf(TFieldType));
     end;
@@ -1450,7 +1459,7 @@ begin
         for i := 0 to Pred(fc) do
         begin
           ReadBuffer(fs, SizeOf(integer));
-          if fs <> Fields[i].DataSize then
+          if fs <> StreamFieldSize(Fields[i]) then
             RaizeErrStream;
           ReadBuffer(ft, SizeOf(TFieldType));
           if ft <> Fields[i].DataType then

@@ -136,7 +136,7 @@ type
   protected
     FPrepared: Boolean;
     FSqlSubType: Integer;
-    FDataSize: Integer;
+    FServerSize: Integer;
     FCollateNumber: Byte;
     FCharacterSetName: string;
     FDataSet: TDataSet;
@@ -162,6 +162,10 @@ type
     function GetAsNativeData: FIBByteString;
     procedure SetAsNativeData(const Value: FIBByteString);
     function GetAsString: string; override;
+{$IFDEF D2009+}
+    function GetAsWideString: UnicodeString; override;
+    function GetAsVariant: Variant; override;
+{$ENDIF}
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -169,6 +173,8 @@ type
     function CharacterSet: string;
     function SqlSubType: Integer;
     function CollateNumber: Byte;
+    // Bytes of the column, as TFIBXSQLVAR.ServerSize; DataSize is the UTF-16 buffer
+    function ServerSize: Integer;
 
     property AsNativeData: FIBByteString read GetAsNativeData write SetAsNativeData;
 
@@ -2072,11 +2078,15 @@ begin
   else if FieldKind in [fkCalculated, fkLookup] then
     Result := (Size * 3) + 1
   else
-    begin
-      if not FPrepared then
-        Prepare;
-      Result := FDataSize
-    end;
+    // a byte of the column gives at most one UTF-16 unit; one more for the terminator
+    Result := (ServerSize + 1) * SizeOf(WideChar);
+end;
+
+function TFIBWideStringField.ServerSize: Integer;
+begin
+  if not FPrepared then
+    Prepare;
+  Result := FServerSize;
 end;
 
 function TFIBWideStringField.GetBytesValue(var Value: FIBByteString): Boolean;
@@ -2138,6 +2148,26 @@ begin
   else
     Result := '';
 end;
+
+{$IFDEF D2009+}
+function TFIBWideStringField.GetAsWideString: UnicodeString;
+begin
+  if (FieldKind <> fkData) or not (DataSet is TFIBCustomDataSet) then
+    Result := inherited GetAsWideString
+  else
+    Result := GetAsString;
+end;
+
+function TFIBWideStringField.GetAsVariant: Variant;
+begin
+  if (FieldKind <> fkData) or not (DataSet is TFIBCustomDataSet) then
+    Result := inherited GetAsVariant
+  else if GetDataToReserveBuffer then
+    Result := string(PWideChar(FReservedBuffer))
+  else
+    Result := Null;
+end;
+{$ENDIF}
 
 function TFIBWideStringField.GetAsNativeData: FIBByteString;
 begin
@@ -2257,6 +2287,9 @@ procedure TFIBWideStringField.Prepare;
 var
   F: TFIBXSQLVAR;
 begin
+  // the column can be larger than at the last open
+  FreeMem(FReservedBuffer);
+  FReservedBuffer := nil;
   if DataSet is TFIBCustomDataSet then
     with TFIBCustomDataSet(DataSet) do
       begin
@@ -2269,7 +2302,7 @@ begin
             // the collation is in the high byte of the subtype
             FCollateNumber := Hi(Word(F.SqlSubType));
             FCharacterSetName := F.CharacterSet;
-            FDataSize := F.Size;
+            FServerSize := F.Size;
 
             if (DataSet is TFIBDataSet) then
               begin
@@ -2284,7 +2317,7 @@ begin
         else
           begin
             FSqlSubType := -1;
-            FDataSize := (Size * 3) + 1;
+            FServerSize := Size * 3;
             FCollateNumber := 0;
             FCharacterSetName := UnknownStr;
           end;
@@ -5236,7 +5269,12 @@ begin
                         FRecordsCache.SetStringFromPChar(fi^.fdStrIndex, RecordNumber,
                           PAnsiChar(LocalData), vvFieldLength, false)
                       else
-                        Move(LocalData^, Buffer[fi^.fdDataOfs - DiffSizesRecData], fi^.fdDataSize);
+                        begin
+                          // no bytes of the previous row after the value
+                          if vvFieldLength < fi^.fdDataSize then
+                            FillChar(PAnsiChar(LocalData)[vvFieldLength], fi^.fdDataSize - vvFieldLength, 0);
+                          Move(LocalData^, Buffer[fi^.fdDataOfs - DiffSizesRecData], fi^.fdDataSize);
+                        end;
                     end;
                 end;
               SQL_TEXT:
@@ -9136,6 +9174,7 @@ var
   ws: WideString;
   s: AnsiString;
   L: Integer;
+  fi: PFIBFieldDescr;
 begin
   if not(Field is TWideStringField) or (Field.FieldKind <> fkData) then
     inherited
@@ -9148,11 +9187,27 @@ begin
               FillChar(Dest^, Field.DataSize, 0);
               s := UTF8Encode(PWideChar(Source));
               L := Length(s);
+              fi := DataFieldDescr(Self, Field);
+              // cut, it could end within a character
+              if (fi <> nil) and (L > fi^.fdDataSize) then
+                FIBError(feParamValueTooLong, [CmpPropPath(Self, Field.FieldName), L, fi^.fdDataSize]);
               if L > 0 then
                 Move(s[1], Dest^, (L + 1) * SizeOf(AnsiChar));
             end
           else
-            inherited
+            begin
+              // TField.GetData fills buffers of Size units, as TDataSet.DataConvert; a longer value
+              // breaks the data packet of a DataSnap provider
+              L := Length(WideString(PWideChar(Source)));
+              if L > Field.Size then
+                begin
+                  L := Field.Size;
+                  if (L > 0) and (PWideChar(Source)[L] >= #$DC00) and (PWideChar(Source)[L] <= #$DFFF) then
+                    Dec(L);
+                end;
+              Move(Source^, Dest^, L * SizeOf(WideChar));
+              PWideChar(Dest)[L] := #0;
+            end
         end
       else
         begin
@@ -9179,6 +9234,8 @@ end;
 procedure TFIBCustomDataSet.DataConvert(Field: TField; Source, Dest: Pointer; ToNative: Boolean);
 var
   s: string;
+  L: Integer;
+  fi: PFIBFieldDescr;
 begin
   if (Field is TWideStringField) then
     begin
@@ -9189,6 +9246,11 @@ begin
               begin
                 FillChar(PChar(Dest)[0], Field.DataSize, 0);
                 s := UTF8Encode(PWideString(Source)^);
+                L := Length(s);
+                fi := DataFieldDescr(Self, Field);
+                // cut, it could end within a character
+                if (fi <> nil) and (L > fi^.fdDataSize) then
+                  FIBError(feParamValueTooLong, [CmpPropPath(Self, Field.FieldName), L, fi^.fdDataSize]);
                 if Length(s) > 0 then
                   Move(s[1], PChar(Dest)[0], Length(s))
               end
@@ -9454,8 +9516,15 @@ begin
                               Dec(L);
                           end;
                     end
-                  else if (Field.DataType = ftGuid) or fi^.fdIsDBKey or (drsInFieldAsData in FRunState) then
+                  else if (Field.DataType = ftGuid) or fi^.fdIsDBKey then
                     L := fi^.fdDataSize - 1
+                  else if drsInFieldAsData in FRunState then
+                    begin
+                      // the length is not stored: all bytes but the zeros that fill the rest
+                      L := fi^.fdDataSize;
+                      while (L > 0) and (PAnsiChar(Data)[L - 1] = #0) do
+                        Dec(L);
+                    end
                   else if TDataBuffer(Data)[0] <> ZeroData then
                     begin
                       L := 0;
@@ -9506,10 +9575,10 @@ begin
                           begin
                             if (StringFieldCodePage(Field) = FIBCodePageUTF8) and not(drsInFieldAsData in FRunState) then
                               begin
-                                L := Utf8ToUnicode(PWideChar(Buffer), L + 1, PAnsiChar(Data), L);
-                                if L > Field.Size then
-                                  L := Field.Size;
-                                PWideChar(Buffer)[L] := #0
+                                // writes the terminator; the capacity is in UTF-16 units
+                                if Utf8ToUnicode(PWideChar(Buffer), Field.DataSize div SizeOf(WideChar),
+                                  PAnsiChar(Data), L) = 0 then
+                                  FIBError(feInvalidDataConversion, [nil]);
                               end
                             else
                               begin
@@ -12153,13 +12222,8 @@ begin
                             else
                               begin
                                 Move(Buffer^, Buff[fi^.fdDataOfs], L);
-                                if (drsInFieldAsData in FRunState) then
-                                  begin
-                                    if (L < fi.fdDataSize) then
-                                      FillChar(PAnsiChar(Buff)[fi^.fdDataOfs + L], fi.fdDataSize - L, 0)
-                                  end
-                                else if (L < fi.fdDataSize) then
-                                  PAnsiChar(Buff)[fi^.fdDataOfs + L] := #0;
+                                if (L < fi.fdDataSize) then
+                                  FillChar(PAnsiChar(Buff)[fi^.fdDataOfs + L], fi.fdDataSize - L, 0);
                               end;
                           end
                         else

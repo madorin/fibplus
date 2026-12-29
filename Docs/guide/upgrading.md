@@ -18,6 +18,16 @@ Find the version you use now, then read every section above it, from the one jus
 
 ### Changed behavior
 
+#### Characters outside the BMP in wide string fields
+
+`TFIBWideStringField` returns the whole value of a `UTF8` column. `Size` is still the declared number of characters, but a character outside the BMP, such as an emoji, takes two UTF-16 units, so `Length(Field.AsString)` can be up to twice `Size`. Before, the value was cut to `Size` units.
+
+- Code that copies `AsString` into a buffer of `Size` characters: use the length of the string.
+- Two characters assigned to a `VARCHAR(1)` field raise the "string truncation" error of the server on `Post`, as already happened with larger columns. Before, the second one was dropped.
+- A value with more bytes than the column holds raises `EFIBClientError` when it is assigned. Before, the server rejected it on `Post`.
+- `TField.GetData` and DataSnap still return at most `Size` units, without half of a character at the end: `TClientDataSet` has no room for more in a column of that size.
+- Files of `SaveToStream` and `SaveToFile` do not change.
+
 #### Dates and times in delimited batch files
 
 `TFIBOutputDelimitedFile` writes `DATE` as `yyyy-mm-dd`, `TIME` as `hh:nn:ss.zzz` and `TIMESTAMP` as both, followed by the time zone for the types `WITH TIME ZONE` (in `UTC` when the client does not know the region). Before, it wrote them in the regional format of `AsString`, without milliseconds, and the server could not read some of them back (a 12 hour time, a month name) or read them wrong (`dd/mm/yyyy` as `mm/dd/yyyy`). `TFIBInputDelimitedFile` reads the files of both formats as before, and older versions read the new files.
