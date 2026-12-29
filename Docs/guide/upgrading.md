@@ -90,6 +90,12 @@ Code that relied on the replacement: set `UnsupportedChars` to `ucReplaceSimilar
 - `TField.GetData` and DataSnap still return at most `Size` units, without half of a character at the end: `TClientDataSet` has no room for more in a column of that size.
 - Files of `SaveToStream` and `SaveToFile` do not change.
 
+#### Locate with unsupported characters
+
+`Locate` and `ExtLocate` on a string field of the system code page return `False` for a key with a character that the code page does not have. Before, the key was converted to similar text and could find another value: `SCHOOŁ` found `SCHOOL` with the code page 1252.
+
+Code that relied on the replacement: set `TFIBDatabase.UnsupportedChars` to `ucReplaceSimilar`; see [Unsupported characters](connections.md#unsupported-characters). `eloNearest` still goes to the position of the similar text.
+
 #### Dates and times in delimited batch files
 
 `TFIBOutputDelimitedFile` writes `DATE` as `yyyy-mm-dd`, `TIME` as `hh:nn:ss.zzz` and `TIMESTAMP` as both, followed by the time zone for the types `WITH TIME ZONE` (in `UTC` when the client does not know the region). Before, it wrote them in the regional format of `AsString`, without milliseconds, and the server could not read some of them back (a 12 hour time, a month name) or read them wrong (`dd/mm/yyyy` as `mm/dd/yyyy`). `TFIBInputDelimitedFile` reads the files of both formats as before, and older versions read the new files.

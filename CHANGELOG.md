@@ -170,6 +170,15 @@
   column, also in 7.9, and returned the unused bytes after a shorter value.
 - A persistent `TFIBWideStringField` whose column was larger at the next `Open` wrote past the end
   of its buffer, also in 7.9.
+- With the define `UNICODE_TO_STRING_FIELDS`, `Locate` with `loCaseInsensitive` or `loPartialKey`,
+  and `ExtLocate` with `eloWildCards`, did not find existing values, also in 7.9: a text key with
+  non-ASCII characters on a column of the system code page, a partial key or a mask even in plain
+  ASCII, and the same on `OCTETS` columns and calculated or lookup string fields
+  ([#138](https://github.com/madorin/fibplus/pull/138), thanks to Ertan Kucukoglu).
+- `Locate` on a string field of the system code page found a similar value when the key has a
+  character that the code page lacks (`SCHOOŁ` found `SCHOOL`), also in 7.9. Such a key matches
+  no row now, unless `UnsupportedChars` allows the replacement. See
+  [Upgrading](Docs/guide/upgrading.md#locate-with-unsupported-characters).
 
 #### Events
 
