@@ -157,6 +157,12 @@
   now: the blanks beyond the length are dropped, as the server does, and a longer string raises
   an error, as one longer than the bytes did ([#130](https://github.com/madorin/fibplus/pull/130)).
 
+#### Events
+
+- Unregistering the events, closing the database or freeing the alerter in `OnEventAlert`,
+  `OnError` or another synchronized call could hang the application, when the alerter had more than
+  15 events or the database several alerters.
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the table and stored procedure
