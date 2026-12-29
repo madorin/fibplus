@@ -120,6 +120,20 @@
   string raises an error, as one longer than the bytes did
   ([#130](https://github.com/madorin/fibplus/pull/130)).
 
+#### Events
+
+- After a lost connection was restored, `TSIBfibEventAlerter` with `AutoRegister` stayed
+  `Registered` with the events of the old connection and received nothing: a lost connection
+  closes without `BeforeDisconnect`. It registers again after the connect now.
+- Unregistering the events, closing the database or freeing the alerter in `OnEventAlert` could
+  hang the application, when the alerter had more than 15 events or the database several alerters.
+  Fixed for Delphi 2009 and later.
+- The fix is more complete in FIBPlus 8.0.2: `TFIBEventAlerter` also reports the loss of the event
+  connection in `OnError`. In 7.9 the alerter stays `Registered` and receives nothing, without an
+  error, until the database is reconnected. Consider migrating to FIBPlus 8 if your application
+  depends on events ([#136](https://github.com/madorin/fibplus/pull/136)). See
+  [Lost event connection](https://github.com/madorin/fibplus/blob/master/Docs/guide/events-and-monitoring.md#lost-event-connection).
+
 #### Schema cache
 
 - A database created again under the name of a dropped one got the metadata of the dropped one

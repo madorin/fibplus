@@ -150,6 +150,12 @@ type
     FOrphan: Boolean;
     // the thread that runs a handler of the alerter for this thread, 0 when none
     FHandlerThreadID: Cardinal;
+{$IFDEF D2009+}
+    // wakes the thread that waits for its call in the main thread
+    FCallSignal: TEvent;
+{$ENDIF}
+    procedure CallInMainThread(Method: TThreadMethod);
+    procedure CallThreadEnded;
     function BlockedByCaller: Boolean;
   protected
     procedure Execute; override;
@@ -192,6 +198,105 @@ uses
 {$ENDIF}
   FIBPlatforms;
 
+{$IFDEF D2009+}
+type
+  // A call of an event thread in the main thread. Unlike with Synchronize, a stopped thread does
+  // not wait for it: CheckSynchronize runs the waiting calls as one batch, so a handler that
+  // stops the thread of a later call in the batch would wait for ever
+  IMainThreadCall = interface
+    procedure Run;
+    function Ended: Boolean;
+    function Cancel: Boolean;
+    procedure RaiseException;
+  end;
+
+  TMainThreadCallState = (csWaiting, csRunning, csEnded, csCancelled);
+
+  TMainThreadCall = class(TInterfacedObject, IMainThreadCall)
+  private
+    FMethod: TThreadMethod;
+    FSignal: TEvent;
+    FLock: TCriticalSection;
+    FState: TMainThreadCallState;
+    FException: TObject;
+    function ChangeState(OldState, NewState: TMainThreadCallState): Boolean;
+  public
+    constructor Create(Method: TThreadMethod; Signal: TEvent);
+    destructor Destroy; override;
+    procedure Run;
+    function Ended: Boolean;
+    function Cancel: Boolean;
+    procedure RaiseException;
+  end;
+
+constructor TMainThreadCall.Create(Method: TThreadMethod; Signal: TEvent);
+begin
+  inherited Create;
+  FMethod := Method;
+  FSignal := Signal;
+  FLock := TCriticalSection.Create;
+end;
+
+destructor TMainThreadCall.Destroy;
+begin
+  FException.Free;
+  FLock.Free;
+  inherited Destroy;
+end;
+
+function TMainThreadCall.ChangeState(OldState, NewState: TMainThreadCallState): Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := FState = OldState;
+    if Result then
+      FState := NewState;
+    // inside the lock: the thread can free the signal as soon as it sees csEnded
+    if FState = csEnded then
+      FSignal.SetEvent;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TMainThreadCall.Run;
+begin
+  if not ChangeState(csWaiting, csRunning) then
+    Exit;
+  try
+    FMethod;
+  except
+    FException := TObject(AcquireExceptionObject);
+  end;
+  ChangeState(csRunning, csEnded);
+end;
+
+function TMainThreadCall.Ended: Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := FState = csEnded;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TMainThreadCall.Cancel: Boolean;
+begin
+  Result := ChangeState(csWaiting, csCancelled);
+end;
+
+procedure TMainThreadCall.RaiseException;
+var
+  E: TObject;
+begin
+  E := FException;
+  FException := nil;
+  if Assigned(E) then
+    raise E;
+end;
+{$ENDIF}
+
 // You normally wouldn't register the TSIBEventAlerter base class directly,
 // but if you aren't using BDE, FIB, or IBO, then you can uncomment this
 // to use the component by accessing the raw InterBase handle.
@@ -219,6 +324,31 @@ begin
 end;
 
 { TSIBEventThread }
+
+procedure TSIBEventThread.CallInMainThread(Method: TThreadMethod);
+{$IFDEF D2009+}
+var
+  Call: IMainThreadCall;
+begin
+  Call := TMainThreadCall.Create(Method, FCallSignal);
+  TThread.Queue(nil,
+    procedure
+    begin
+      Call.Run;
+    end);
+  while not Call.Ended do
+  begin
+    if Terminated and Call.Cancel then
+      Exit;
+    FCallSignal.WaitFor(INFINITE);
+  end;
+  Call.RaiseException;
+end;
+{$ELSE}
+begin
+  Synchronize(Method);
+end;
+{$ENDIF}
 
 // stub for synchronizing with main thread
 procedure TSIBEventThread.SIBQueEvents;
@@ -327,9 +457,12 @@ begin
   ErrorVector := @StatusVector;
   repeat
     if FVCLSynchro then
-      Synchronize(SIBInterpretError)
+      CallInMainThread(SIBInterpretError)
     else
       SIBInterpretError;
+    // stopped: the call may not have run
+    if Terminated then
+      Exit;
     errCode := ResultStatus;
     if (AnsiString(lastMsg) <> AnsiString(Buffer)) then
     begin
@@ -351,7 +484,7 @@ begin
   begin
     Signal.ResetEvent;
     if FVCLSynchro then
-      Synchronize(SIBQueEvents)
+      CallInMainThread(SIBQueEvents)
     else
       SIBQueEvents;
     if (ResultStatus <> 0) then
@@ -368,9 +501,8 @@ begin
   if Terminated then
     Exit;
 
-  // Synchronize(SIBEventCounts);
   if FVCLSynchro then
-    Synchronize(SIBEventCounts)
+    CallInMainThread(SIBEventCounts)
   else
     SIBEventCounts;
   // the first time we come in here is a bogus initialization call, so don't
@@ -387,7 +519,7 @@ begin
       begin
         WhichEvent := i;
         if FVCLSynchro then
-          Synchronize(DoEvent)
+          CallInMainThread(DoEvent)
         else
           DoEvent
       end;
@@ -441,6 +573,9 @@ begin
   begin
     Terminate;
     Signal.SetEvent;
+{$IFDEF D2009+}
+    FCallSignal.SetEvent;
+{$ENDIF}
   end;
 end;
 
@@ -478,7 +613,7 @@ begin
     try
       if not(FExceptObject is EAbort) then
         if FVCLSynchro then
-          Synchronize(DoHandleException)
+          CallInMainThread(DoHandleException)
         else
           DoHandleException;
     finally
@@ -526,8 +661,13 @@ end;
 
 procedure TSIBEventThread.DoTerminate;
 begin
-  if not FDetached then
-    inherited DoTerminate;
+  if not FDetached and Assigned(OnTerminate) then
+    CallInMainThread(CallThreadEnded);
+end;
+
+procedure TSIBEventThread.CallThreadEnded;
+begin
+  OnTerminate(Self);
 end;
 
 constructor TSIBEventThread.Create(ClientLibrary: IIBClientLibrary;
@@ -537,6 +677,9 @@ begin
   inherited Create(True);
   FClientLibrary := ClientLibrary;
   Signal := TSimpleEvent.Create;
+{$IFDEF D2009+}
+  FCallSignal := TEvent.Create(nil, False, False, '');
+{$ENDIF}
   Parent := Owner;
   DB := DBHandle;
   EventGroup := EventGrp;
@@ -551,6 +694,9 @@ begin
   except
     // the registration ends with the thread: an error of the cancel is not reported
   end;
+{$IFDEF D2009+}
+  FCallSignal.Free;
+{$ENDIF}
   Signal.Free;
   FClientLibrary := nil;
   inherited Destroy;
@@ -575,11 +721,20 @@ end;
 
 procedure TSIBEventAlerter.StopThreads;
 var
+  Threads: TList;
   Thread: TSIBEventThread;
+  Index: Integer;
 begin
-  // WaitFor runs ThreadEnded of other threads, which removes them from the list
-  while TakeThread(Thread) do
-    StopThread(Thread);
+  Threads := TList.Create;
+  try
+    // all at once: WaitFor runs the calls of the other threads, which must not report an error now
+    while TakeThread(Thread) do
+      Threads.Add(Thread);
+    for Index := 0 to Threads.Count - 1 do
+      StopThread(TSIBEventThread(Threads[Index]));
+  finally
+    Threads.Free;
+  end;
 end;
 
 // a thread that waits for the caller (a handler that unregisters) is freed later
@@ -670,6 +825,8 @@ begin
   FreeEndedThreads;
   if (FThreads.Count = 0) then
   begin
+    // a thread stopped after its error did not call ThreadEnded
+    ThreadException := False;
     DBH := NativeHandle;
     if (FEvents.Count > 0) then
     begin
@@ -852,7 +1009,11 @@ var
   Thread: TSIBEventThread;
 begin
   while TakeEndedThread(Thread) do
+  begin
+    // Destroy frees the events the thread may still use
+    Thread.WaitFor;
     Thread.Free;
+  end;
 end;
 
 function TSIBEventAlerter.GetNativeHandle: SIB_DBHandle;

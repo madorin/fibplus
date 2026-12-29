@@ -148,7 +148,12 @@ end;
 procedure TSIBfibEventAlerter.AfterConnect(Sender: TObject);
 begin
  if ((not (csDesigning in ComponentState)) and Assigned(FDatabase)) then
- if (FAutoRegister and (not Registered)) then   RegisterEvents;
+ if FAutoRegister then
+ begin
+  // a lost connection closes without BeforeDisconnect
+  if Registered then UnRegisterEvents;
+  RegisterEvents;
+ end;
 end;
 
 procedure TSIBfibEventAlerter.BeforeDisconnect(Sender: TObject);
