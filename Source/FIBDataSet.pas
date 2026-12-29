@@ -2457,6 +2457,10 @@ begin
             FCollateNumber := Byte(Hi(Word(F.SqlSubType)));
             FCharacterSetName := F.CharacterSet;
             FDataSize := F.Size;
+            // 2026-12-29: Ertan
+            // A full UTF8 column can need two UTF-16 units per character, plus the terminator.
+            if Database.Capabilities.TextCodePage(Byte(F.SqlSubType)) = FIBCodePageUTF8 then
+              Inc(FDataSize, SizeOf(WideChar));
           end
         else
           begin
@@ -9506,8 +9510,21 @@ begin
           FillChar(Dest^, Field.DataSize, 0);
           s := UTF8Encode(PWideChar(Source));
           L := Length(s);
+          // 2026-12-29: Ertan
+          // The extra WideChar is for the terminator, not for the column payload.
+          if (Field is TFIBWideStringField) and
+            (L > Field.DataSize - SizeOf(WideChar)) then
+            FIBError(feInvalidDataConversion, [nil]);
           if L > 0 then
             Move(s[1], Dest^, (L + 1) * SizeOf(AnsiChar));
+        end
+      else
+      if Field is TFIBWideStringField then
+        begin
+          // 2026-12-29: Ertan
+          // GetFieldData already decoded the text. Field.Size counts characters, not UTF-16 units.
+          StrLCopy(PWideChar(Dest), PWideChar(Source), Field.DataSize div SizeOf(WideChar) - 1);
+          Result := True;
         end;
     end
   else
@@ -9780,10 +9797,11 @@ begin
                           begin
                             if (StringFieldCodePage(Field) = FIBCodePageUTF8) and not(drsInFieldAsData in FRunState) then
                               begin
-                                L := Integer(Utf8ToUnicode(PWideChar(Buffer), Cardinal(L + 1), PAnsiChar(Data), Cardinal(L)));
-                                if L > Field.Size then
-                                  L := Field.Size;
-                                PWideChar(Buffer)[L] := #0
+                                // 2026-12-29: Ertan
+                                // Utf8ToUnicode takes the capacity in WideChars and writes the terminator.
+                                if Utf8ToUnicode(PWideChar(Buffer), Cardinal(Field.DataSize div SizeOf(WideChar)),
+                                  PAnsiChar(Data), Cardinal(L)) = 0 then
+                                  FIBError(feInvalidDataConversion, [nil])
                               end
                             else
                               begin
