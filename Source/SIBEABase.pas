@@ -1079,7 +1079,11 @@ var
   Thread: TFIBEventAlerterThread;
 begin
   while TakeEndedThread(Thread) do
+  begin
+    // Destroy frees the events the thread may still use
+    Thread.WaitFor;
     Thread.Free;
+  end;
 end;
 
 function TFIBCustomEventAlerter.GetNativeHandle: SIB_DBHandle;
