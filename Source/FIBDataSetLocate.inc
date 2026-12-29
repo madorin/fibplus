@@ -150,6 +150,8 @@ var
   DateAdjusted: array of Boolean;
   // 1 or -1: the BCD key is above or below the range of the field
   KeyOverflow: array of Integer;
+  // a text key has a character that the code page of its field lacks: no row matches
+  KeyUnsupported: Boolean;
   SavedCurrentRecord: Integer;
 
 // To compare a string field as Unicode; 0: as bytes
@@ -302,6 +304,20 @@ begin
 end;
 
 
+// Converted to bytes, such a key would become similar text and find another value
+function HasUnsupportedChars(const Key: Variant): Boolean;
+var
+  UnsupportedChars: TFIBUnsupportedChars;
+  Bytes: FIBByteString;
+begin
+  if Assigned(Database) then
+    UnsupportedChars := Database.UnsupportedChars
+  else
+    UnsupportedChars := ucRaise;
+  Result := VarIsStr(Key) and (VarType(Key) <> varString) and
+    not TryEncodeString(VarToStr(Key), FIBCodePageSystem, UnsupportedChars, Bytes);
+end;
+
 procedure  AdjustKeys;
 var
       i:integer;
@@ -318,6 +334,7 @@ begin
   SetLength(CodePages, fl.Count);
   SetLength(DateAdjusted, fl.Count);
   SetLength(KeyOverflow, fl.Count);
+  KeyUnsupported := False;
   for i:=Pred(fl.Count) downto 0 do
   begin
      CodePages[i] := LocateCodePage(TField(fl.List^[i]));
@@ -339,15 +356,13 @@ begin
        KeyValues[i]:=0;
 
      fdt  :=TField(fl.List^[i]).DataType ;
-     {$IFDEF UNICODE_TO_STRING_FIELDS}
-      if fdt=ftString then
-       fdt:=ftWideString;
-     {$ENDIF}
      if (fdt = ftString) and (CodePages[i] <> 0) then
        fdt := ftWideString;
      case fdt  of
       ftString  :
       begin
+       if HasUnsupportedChars(KeyValues[i]) then
+         KeyUnsupported := True;
        if eloCaseInsensitive in Options then
        begin
          KeyValues[i]:=AnsiUpperCase(KeyValues[i]);
@@ -725,10 +740,6 @@ begin
           end;
         end;
         fdt  :=TField(fl.List^[i]).DataType;
-        {$IFDEF UNICODE_TO_STRING_FIELDS}
-         if fdt=ftString then
-          fdt:= ftWideString;
-        {$ENDIF}
         CodePage := CodePages[i];
         if (fdt = ftString) and (CodePage <> 0) then
           fdt := ftWideString;
@@ -1008,6 +1019,9 @@ begin
     Result      := False;
 
     AdjustKeys;
+    // eloNearest still needs the position of the similar text
+    if KeyUnsupported and not (eloNearest in Options) then
+      Exit;
     if InitSortInfos then
       Include(Options,eloInSortedDS)   // Force use SortInfo
     else
