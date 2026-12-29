@@ -68,6 +68,10 @@ Code to check:
 - A handler that sends the row itself: set `UpdateAction := uaApplied`. A handler that only checks or changes values before the dataset sends the row: set `uaApply`.
 - Code that calls `CommitUpdatesToCache` to drop changes it did not apply with `ApplyUpdatesToDatabase`: call `ClearModifiedFlags(0)`.
 
+#### Lost event connection
+
+`TFIBEventAlerter` reports a lost event connection, also when the whole connection is lost: it cancels the registrations and calls `OnError`. Before, `Registered` stayed `True` and no event arrived any more. An application without an `OnError` handler now gets the error in `Application.OnException` or the error dialog; with `VCLSynchronize = False` it is shown with `SysUtils.ShowException`.
+
 #### Unsupported characters in NONE columns
 
 A character that the system code page does not have now follows `TFIBDatabase.UnsupportedChars` in two more cases, both for `NONE` columns, and raises by default: a value assigned to a text BLOB field, and a parameter set with `AsString` before the query is prepared. Before, both stored `?` or a look-alike, while a `VARCHAR` field and a parameter of a prepared query raised.

@@ -88,6 +88,7 @@ type
     ResultBuffer: PAnsiChar;
     // Local use variables
     Signal: TSimpleEvent;
+    FConnectionLost: Boolean;
     EventsReceived, FirstTime: Boolean;
     EventGroup, EventCount: Integer;
     Parent: TFIBCustomEventAlerter;
@@ -112,6 +113,7 @@ type
     procedure QueueFirstEvents; virtual;
     procedure StartThread;
     procedure SignalEvent; virtual;
+    procedure SignalConnectionLost; virtual;
     procedure SignalTerminate; virtual;
     procedure RegisterEvents; virtual;
     procedure UnRegisterEvents; virtual;
@@ -258,11 +260,16 @@ end;
 // call the event handler in the main thread -- making it totally VCL safe!
 procedure EventCallback(P: Pointer; Length: SIB_UShort; Updated: PAnsiChar); cdecl;
 begin
-  if (Assigned(P) and Assigned(Updated)) then
+  if not Assigned(P) then
+    Exit;
+  if Assigned(Updated) then
   begin
     TFIBEventAlerterThread(P).UpdateResultBuffer(Length, Updated);
     TFIBEventAlerterThread(P).SignalEvent;
-  end;
+  end
+  else
+    // the client also sends nil when a registration is cancelled: the thread is stopped then
+    TFIBEventAlerterThread(P).SignalConnectionLost;
 end;
 
 { TFIBEventAlerterThread }
@@ -515,6 +522,12 @@ begin
 
 end;
 
+procedure TFIBEventAlerterThread.SignalConnectionLost;
+begin
+  FConnectionLost := True;
+  Signal.SetEvent;
+end;
+
 // indicate termination desired, and stop waiting
 procedure TFIBEventAlerterThread.SignalTerminate;
 begin
@@ -614,6 +627,8 @@ begin
     begin
       // wait for an event to be signaled
       Signal.WaitFor(INFINITE);
+      if Terminated then
+        Break;
       if EventsReceived then
       begin
         // handle any events that were received
@@ -621,6 +636,8 @@ begin
         // queue the events
         QueueEvents;
       end;
+      if FConnectionLost and not Terminated then
+        raise EFIBEventAlerterError.Create(SFIBEventConnectionLost);
     end;
     // thread completed OK
     ReturnValue := 0;

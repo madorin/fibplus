@@ -23,6 +23,7 @@ resourcestring
   SFIBEventsNotRegistered         = 'Events not registered';
   SFIBEventsAlreadyRegistered     = 'Events already registered';
   SFIBEventsEmptyNames            = 'Can not assign empty strings as events.  ';
+  SFIBEventConnectionLost         = 'The event connection to the server was lost';
   SFIBEventNamesTooLong           = 'Some event names are longer than %d characters.  ';
   SFIBEventAlerterSetNativeHandle = 'TFIBEventAlerter does not allow you to set the NativeHandle property';
   SFIBEventAlerterNoDatabase      = 'Cannot register events, no database assigned or database not connected';
