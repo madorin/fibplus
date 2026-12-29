@@ -797,7 +797,7 @@ The dataset creates these `TField` descendants for the columns of `SelectSQL`. M
 | `TFIBSmallIntField` | `ftSmallint` | `AsBoolean`: `True` for a value above `0`; setting it writes `1` or `0`. |
 | `TFIBStringField` | `ftString` | `IsDBKey` (`True` for a `DB_KEY` column), `SqlSubType`, `CharacterSet` (name), `AsNativeData` and `AsOctetsData` (raw bytes; `AsOctetsData` can be set), `DefaultValueEmptyString`. Published: `EmptyStrToNull`. |
 | `TFIBTimeField` | `ftTime` | Published: `ShowMsec` (default `False`): append the milliseconds to the text when they are not zero. |
-| `TFIBWideStringField` | `ftWideString` | `SqlSubType`, `CharacterSet`, `CollateNumber`, `AsNativeData`. Published: `EmptyStrToNull`. |
+| `TFIBWideStringField` | `ftWideString` | `SqlSubType`, `CharacterSet`, `CollateNumber`, `ServerSize` (bytes of the column on the server), `AsNativeData`. Published: `EmptyStrToNull`. `Size` is the declared number of characters; a character outside the BMP takes two UTF-16 units, so the text can be longer than `Size`. |
 
 `ftGraphic` fields use the standard `TGraphicField`.
 

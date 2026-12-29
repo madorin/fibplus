@@ -9,6 +9,8 @@
   the closest character as FIBPlus did before 7.9.1, `ucReplace` stores `?`
   ([#134](https://github.com/madorin/fibplus/issues/134)). See
   [Unsupported characters](Docs/guide/connections.md#unsupported-characters).
+- `TFIBWideStringField.ServerSize`: the bytes of the column on the server, as
+  `TFIBXSQLVAR.ServerSize`.
 
 ### Changed
 
@@ -156,6 +158,18 @@
   the element could not be read afterwards ("string truncation"). The characters are counted
   now: the blanks beyond the length are dropped, as the server does, and a longer string raises
   an error, as one longer than the bytes did ([#130](https://github.com/madorin/fibplus/pull/130)).
+- `TFIBWideStringField` (a `UTF8` or `UNICODE_FSS` column) cut a value to `Size` UTF-16 units, also
+  in 7.9, although `Size` counts characters and one outside the BMP, such as an emoji, takes two
+  units: `AsString` and `Value` lost the last characters or half of one, and an emoji written to a
+  `VARCHAR(1)` was stored as `U+FFFD`. Values that fill the column and values with many
+  non-ASCII characters also wrote past the end of a buffer. A value that needs more bytes than the
+  column has raises an error that names the field, instead of "Malformed string" from the server.
+  `Size` does not change ([#137](https://github.com/madorin/fibplus/pull/137), thanks to Ertan
+  Kucukoglu). See [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-wide-string-fields).
+- `AsNativeData` of a string field for a column of at most 20 bytes lost the last byte of a full
+  column, also in 7.9, and returned the unused bytes after a shorter value.
+- A persistent `TFIBWideStringField` whose column was larger at the next `Open` wrote past the end
+  of its buffer, also in 7.9.
 
 #### Events
 
