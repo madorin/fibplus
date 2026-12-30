@@ -2258,10 +2258,14 @@ begin
   try
     if FieldKind = fkData then
       begin
-        // Size is in characters, the buffer in bytes: cut at a character boundary
+        // 2026-12-30: Ertan
+        // A surrogate pair occupies two UTF-16 units but one UTF8 field character.
         Count := Length(Value);
         if Count > Size then
-          Count := Size;
+          if CodePage = FIBCodePageUTF8 then
+            Count := CharToElementLen(Value, Size)
+          else
+            Count := Size;
         repeat
           if (Count > 0) and (Count < Length(Value)) and (Value[Count] >= #$D800) and (Value[Count] <= #$DBFF) then
             Dec(Count);
