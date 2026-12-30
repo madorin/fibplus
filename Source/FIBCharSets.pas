@@ -52,6 +52,8 @@ function EncodeParam(const Name, Value: string; CodePage: Word): FIBByteString;
 function EncodeSQLText(const S: string; CodePage: Word): FIBByteString;
 // Bytes of S in CodePage, without the transliteration check of EncodeString
 function EncodedLength(const S: string; CodePage: Word): Integer;
+// Length of the first MaxChars characters of S; a surrogate pair is one character
+function LengthOfChars(const S: string; MaxChars: Integer): Integer;
 function IsCodePageAvailable(CodePage: Word): Boolean;
 procedure SetStringCodePage(var S: RawByteString; CodePage: Word);
 function IsSystemCodePage(CodePage: Word): Boolean;
@@ -314,6 +316,22 @@ begin
     Result := FromUnicode(ActualCodePage(CodePage), PWideChar(S), Length(S), nil, 0, nil);
     if Result = 0 then
       CodePageError(CodePage);
+  end;
+end;
+
+function LengthOfChars(const S: string; MaxChars: Integer): Integer;
+begin
+  // never more characters than UTF-16 units
+  if Length(S) <= MaxChars then
+    Exit(Length(S));
+  Result := 0;
+  while (Result < Length(S)) and (MaxChars > 0) do
+  begin
+    Inc(Result);
+    if (S[Result] >= #$D800) and (S[Result] <= #$DBFF) and (Result < Length(S)) and
+      (S[Result + 1] >= #$DC00) and (S[Result + 1] <= #$DFFF) then
+      Inc(Result);
+    Dec(MaxChars);
   end;
 end;
 

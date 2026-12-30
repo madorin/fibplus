@@ -179,6 +179,13 @@
   character that the code page lacks (`SCHOOŁ` found `SCHOOL`), also in 7.9. Such a key matches
   no row now, unless `UnsupportedChars` allows the replacement. See
   [Upgrading](Docs/guide/upgrading.md#locate-with-unsupported-characters).
+- With the define `UNICODE_TO_STRING_FIELDS`, `AsString` of a `TFIBStringField` lost text that fits
+  a `UTF8` column, also in 7.9: the value was cut to `Size` UTF-16 units, although `Size` counts
+  characters and one outside the BMP, such as an emoji, takes two units. An emoji assigned to a
+  `VARCHAR(1)` was stored as `NULL`. A longer value is still cut, now after `Size` characters
+  ([#139](https://github.com/madorin/fibplus/pull/139), thanks to Ertan Kucukoglu). See
+  [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-string-fields).
+- A value cut to the bytes of a string field could lose one character more than needed, also in 7.9.
 
 #### Events
 

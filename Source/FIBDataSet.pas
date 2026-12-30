@@ -2259,9 +2259,7 @@ begin
     if FieldKind = fkData then
       begin
         // Size is in characters, the buffer in bytes: cut at a character boundary
-        Count := Length(Value);
-        if Count > Size then
-          Count := Size;
+        Count := LengthOfChars(Value, Size);
         repeat
           if (Count > 0) and (Count < Length(Value)) and (Value[Count] >= #$D800) and (Value[Count] <= #$DBFF) then
             Dec(Count);
@@ -2269,7 +2267,8 @@ begin
           Excess := Length(Bytes) - (DataSize - 1);
           if Excess <= 0 then
             Break;
-          Dec(Count, (Excess + 1) div 2);
+          // at most 4 bytes for a UTF-16 unit (GB18030): never cuts more than needed
+          Dec(Count, (Excess + 3) div 4);
         until False;
         InternalSetAsString(Bytes);
       end

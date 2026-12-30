@@ -90,6 +90,13 @@ Code that relied on the replacement: set `UnsupportedChars` to `ucReplaceSimilar
 - `TField.GetData` and DataSnap still return at most `Size` units, without half of a character at the end: `TClientDataSet` has no room for more in a column of that size.
 - Files of `SaveToStream` and `SaveToFile` do not change.
 
+#### Characters outside the BMP in string fields
+
+`AsString` of a `TFIBStringField` cuts a longer value after `Size` characters; a character outside the BMP, such as an emoji, counts as one. Before, it counted as two.
+
+- With the define `UNICODE_TO_STRING_FIELDS`, `Length(Field.AsString)` of a `UTF8` column can be up to twice `Size`.
+- Such a character at the end of a value for a column of another character set, such as `WIN1252`, was sometimes dropped by the cut. Now it follows `TFIBDatabase.UnsupportedChars` and raises by default.
+
 #### Locate with unsupported characters
 
 `Locate` and `ExtLocate` on a string field of the system code page return `False` for a key with a character that the code page does not have. Before, the key was converted to similar text and could find another value: `SCHOOŁ` found `SCHOOL` with the code page 1252.
