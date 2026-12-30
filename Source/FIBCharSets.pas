@@ -50,6 +50,9 @@ function EncodeString(const S: string; CodePage: Word): FIBByteString;
 function EncodeSQLText(const S: string; CodePage: Word): FIBByteString;
 // Bytes of S in CodePage, without the transliteration check of EncodeString
 function EncodedLength(const S: string; CodePage: Word): Integer;
+// Length of the first MaxChars characters of S; a surrogate pair is one character
+// (before Delphi 2009 a character is a byte)
+function LengthOfChars(const S: string; MaxChars: Integer): Integer;
 function IsCodePageAvailable(CodePage: Word): Boolean;
 // Before Delphi 2009 UTF-8 without the loss of DecodeString
 function DecodeWideString(const Bytes: FIBByteString; CodePage: Word): WideString;
@@ -315,6 +318,22 @@ begin
   end;
 end;
 
+function LengthOfChars(const S: string; MaxChars: Integer): Integer;
+begin
+  // never more characters than UTF-16 units
+  if Length(S) <= MaxChars then
+    Exit(Length(S));
+  Result := 0;
+  while (Result < Length(S)) and (MaxChars > 0) do
+  begin
+    Inc(Result);
+    if (S[Result] >= #$D800) and (S[Result] <= #$DBFF) and (Result < Length(S)) and
+      (S[Result + 1] >= #$DC00) and (S[Result + 1] <= #$DFFF) then
+      Inc(Result);
+    Dec(MaxChars);
+  end;
+end;
+
 function IsCodePageAvailable(CodePage: Word): Boolean;
 const
   Probe: string = 'A';
@@ -377,6 +396,13 @@ begin
     Result := Length(UTF8Encode(S))
   else
     Result := Length(S);
+end;
+
+function LengthOfChars(const S: string; MaxChars: Integer): Integer;
+begin
+  Result := Length(S);
+  if Result > MaxChars then
+    Result := MaxChars;
 end;
 
 function IsCodePageAvailable(CodePage: Word): Boolean;
