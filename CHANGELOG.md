@@ -1,13 +1,13 @@
 # Changelog
 
-## [7.9.4] - Unreleased
+## [7.9.4] - 2027-01-01
 
 ### Added
 
-- `TFIBDatabase.UnsupportedChars` (Delphi 2009 and later): what to do with a character of a
-  field, parameter or array value that the target code page lacks. `ucRaise` (default) raises as
-  before, `ucReplaceSimilar` stores the closest character as FIBPlus did before 7.9.1, `ucReplace`
-  stores `?` ([#134](https://github.com/madorin/fibplus/issues/134)). See
+- `TFIBDatabase.UnsupportedChars` (Delphi 2009 and later): what to do with a character of a field,
+  parameter or array value that the target code page lacks. `ucRaise` (default) raises as before,
+  `ucReplaceSimilar` stores the closest character as FIBPlus did before 7.9.1, `ucReplace` stores
+  `?` ([#134](https://github.com/madorin/fibplus/issues/134)). See
   [Unsupported characters](Docs/guide/connections.md#unsupported-characters).
 - `TFIBWideStringField.ServerSize`: the bytes of the column on the server, as
   `TFIBXSQLVAR.ServerSize`.
@@ -15,176 +15,126 @@
 ### Changed
 
 - The error "Cannot transliterate" names the character, its position, and the field or parameter,
-  instead of quoting the value
-  ([#134](https://github.com/madorin/fibplus/issues/134)).
+  instead of quoting the value ([#134](https://github.com/madorin/fibplus/issues/134)).
 
 ### Fixed
 
 #### Connection and transactions
 
-- A prepared query or dataset that was given a transaction of another database moved there with
-  its statement still prepared on the old connection and failed with "invalid transaction
-  handle"; the statement was freed later through the new connection. It is now closed and
-  prepared again, as when `Database` is changed. A transaction of the same database still keeps
-  the statement prepared ([#128](https://github.com/madorin/fibplus/pull/128)).
-- `DropDatabase` only dropped the database: the transactions, among them the internal one,
-  stayed active and the queries prepared with handles of the dropped attachment. `Free` of the
-  `TFIBDatabase` raised "invalid transaction handle", and on a database created again with the
-  same object `Commit`, `StartTransaction` and the internal metadata queries failed ("invalid
-  statement handle"). It closes now as `Close` does, with the drop in place of the detach:
-  `BeforeDisconnect` and `AfterDisconnect` run, the transactions end, the datasets close
-  ([#125](https://github.com/madorin/fibplus/pull/125),
-  [#122](https://github.com/madorin/fibplus/pull/122)).
-- `IndexOfDBConst`, `DBParamByDPB` and `ConnectParams` took a `DBParams` line whose name only
-  starts with the given one: `ConnectParams.Password` read a `password_enc` line, and setting it
-  replaced that line (or deleted it, with `''`); `shutdown` found `shutdown_delay`. The whole name
-  is compared now, with or without `isc_dpb_` on either side, in any case
-  ([#121](https://github.com/madorin/fibplus/pull/121)).
+- A prepared query or dataset that was given a transaction of another database failed with
+  "invalid transaction handle". It is closed and prepared again now
+  ([#128](https://github.com/madorin/fibplus/pull/128)).
+- `DropDatabase` left the transactions active and the queries prepared with handles of the dropped
+  attachment, so a later `Free`, `Commit` or `StartTransaction` failed. It closes the connection as
+  `Close` does now ([#125](https://github.com/madorin/fibplus/pull/125),
+  [#122](https://github.com/madorin/fibplus/pull/122)). See
+  [Upgrading](Docs/guide/upgrading.md#dropdatabase).
+- `IndexOfDBConst`, `DBParamByDPB` and `ConnectParams` took a `DBParams` line whose name only starts
+  with the given one: `ConnectParams.Password` read, replaced or deleted a `password_enc` line. The
+  whole name is compared now ([#121](https://github.com/madorin/fibplus/pull/121)).
 
 #### Queries and parameters
 
-- A `BOOLEAN` parameter set to `NULL` (`IsNull`, `Clear`) after a value given before the first
-  `Prepare` received `FALSE`: the value was converted to the type of the parameter without
-  looking at `NULL`. A `NULL` parameter is no longer converted
-  ([#116](https://github.com/madorin/fibplus/pull/116)).
+- A `BOOLEAN` parameter set to `NULL` after a value given before the first `Prepare` received
+  `FALSE` ([#116](https://github.com/madorin/fibplus/pull/116)).
 - `AsBcd` of a parameter raised "Invalid data conversion" for a value of 39 digits, such as the
   limits of `INT128`, and sent a value of 19 digits, such as `High(Int64)`, as `INT128`, which
-  Firebird 3 and earlier do not know: `StrToBcd` pads an odd number of digits with a zero
-  decimal, so the value had one digit too many. Zero decimals are dropped now when the digits do
-  not fit with them ([#114](https://github.com/madorin/fibplus/pull/114)).
-- `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks with
-  Delphi 2009 and later: the value went through an `AnsiString`
-  ([#119](https://github.com/madorin/fibplus/pull/119)).
+  Firebird 3 and earlier do not know ([#114](https://github.com/madorin/fibplus/pull/114)).
+- `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks, with Delphi
+  2009 and later ([#119](https://github.com/madorin/fibplus/pull/119)).
 - `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
   `TFIBInputDelimitedFile`, although the rows were written or read
   ([#129](https://github.com/madorin/fibplus/pull/129)).
-- `TFIBOutputDelimitedFile` wrote dates and times in the regional format, without milliseconds,
-  so `BatchInput` with `TFIBInputDelimitedFile` failed on a 12 hour time and read `dd/mm/yyyy`
-  as `mm/dd/yyyy`. It writes `yyyy-mm-dd` and `hh:nn:ss.zzz` now, with the time zone after a
-  value that has one; the virtual `ColumnText` gives the text of a column
+- `TFIBOutputDelimitedFile` wrote dates and times in the regional format, which
+  `TFIBInputDelimitedFile` could fail to read or read wrong. It writes the ISO format with
+  milliseconds now; the virtual `ColumnText` gives the text of a column
   ([#124](https://github.com/madorin/fibplus/pull/124)). See
   [Upgrading](Docs/guide/upgrading.md#dates-and-times-in-delimited-batch-files).
-- Setting `Stop` in a BLOB write callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
-  `OnWriteBlobField`) called address 0 and raised an access violation: `isc_cancel_blob` was
-  never loaded from the client library. A stopped write now cancels the new BLOB and ends with a
-  silent `EAbort`, as `AfterFetchRecord` does with `StopFetching`: the parameter keeps its value,
-  and the row stays in edit with its old BLOB, so `Post` can be called again. A write that fails
-  restores the value of a filtered BLOB and cancels the new BLOB. `LoadFromFile` and `FileToBlob`
-  no longer call the callback a second time after the last segment
+- `Stop` in a BLOB write callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`, `OnWriteBlobField`)
+  raised an access violation. It discards the new BLOB and ends with a silent `EAbort` now: the
+  parameter or the row keeps its value, and `Post` can be called again. A write that fails also
+  discards the new BLOB, and the callback is no longer called twice after the last segment
   ([#115](https://github.com/madorin/fibplus/pull/115)).
-- `IIbClientLibrary.isc_blob_lookup_desc`, `isc_blob_set_desc`, `isc_add_user`,
-  `isc_delete_user` and `isc_modify_user` called address 0: they were never loaded. They are
-  loaded now when the client library has them, and raise an exception otherwise, as
-  `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are loaded now too.
+- `isc_blob_lookup_desc`, `isc_blob_set_desc`, `isc_add_user`, `isc_delete_user` and
+  `isc_modify_user` of `IIbClientLibrary` called address 0, and `isc_array_lookup_desc` and
+  `isc_array_set_desc` always raised. They work now when the client library has them, and raise an
+  exception otherwise.
 
 #### Character sets
 
 - A character that the code page of the connection lacks, in a literal or a comment of the SQL
-  text, failed the whole statement with "Cannot transliterate character" since 7.9.1. The text is
-  converted again as before: such a character becomes its closest one or `?`.
+  text, failed the whole statement since 7.9.1. It becomes its closest character or `?` again.
 
 #### Datasets and fields
 
-- A dataset stored a string or binary value that starts with a zero byte (`CHARACTER SET
-  OCTETS`, `VARBINARY`) as `NULL`: `EmptyStrToNull`, on by default, took it for an empty
-  string. When the length of the value is known (`AsString`, `AsOctetsData`), only a length of 0
-  is empty now ([#120](https://github.com/madorin/fibplus/pull/120)).
-- `ApplyUpdates` did not lower `CountUpdatesPending` for the rows it applied, so the count grew
-  with every apply until `CommitUpdatesToCache`. `RevertRecord` and `Undelete` take
-  `UpdatesPending` from it, which could then stay `True` with nothing to send. The count is now
-  taken from the cached rows after each apply, also after a failed one
-  ([#117](https://github.com/madorin/fibplus/pull/117)). `Open` did not reset the count either:
-  a dataset closed with cached updates started with the old count after `Open`.
-- With `poProtectedEdit` a posted row was not locked again when it was edited after the update
-  transaction had ended: after a commit while it was still in the buffers of the dataset, such
-  as the current row, and always after a rollback. Another user could edit the row meanwhile.
-  After a rollback the next `Edit` also reads the row again, so it shows the values that are in
-  the database ([#132](https://github.com/madorin/fibplus/pull/132)).
-- `BookmarkValid` and `CompareBookmarks` of a closed or not yet opened dataset raised an access
-  violation, for example when a grid checked its saved bookmarks while the dataset was closed.
-  `BookmarkValid` returns `False` there now, also with `cmkLimitedBufferSize`, which returned
-  `True`; `CompareBookmarks` compares the record numbers
+- A string or binary value that starts with a zero byte (`CHARACTER SET OCTETS`, `VARBINARY`) was
+  stored as `NULL` with `EmptyStrToNull`, which is on by default
+  ([#120](https://github.com/madorin/fibplus/pull/120)).
+- `ApplyUpdates` and `Open` did not lower `CountUpdatesPending`, so `UpdatesPending` could stay
+  `True` with nothing to send ([#117](https://github.com/madorin/fibplus/pull/117)).
+- With `poProtectedEdit` a posted row that was edited again after the update transaction had ended
+  was not locked, so another user could edit it too. After a rollback the next `Edit` also reads the
+  row again ([#132](https://github.com/madorin/fibplus/pull/132)).
+- `BookmarkValid` and `CompareBookmarks` of a closed dataset raised an access violation, for example
+  when a grid checked its saved bookmarks
   ([#133](https://github.com/madorin/fibplus/pull/133)).
-- With `psAskRecordCount` a dataset whose `SelectSQL` has a column without a name (`SUM(X)`, an
-  expression, a `UNION`) or two columns of the same name (a `JOIN`) did not open on Firebird 2
-  and later: the count query puts `SelectSQL` in a derived table, which needs a distinct name for
-  every column. The count query names the columns itself now
+- With `psAskRecordCount` a dataset whose `SelectSQL` has unnamed columns (`SUM(X)`, a `UNION`) or
+  two columns of the same name (a `JOIN`) did not open on Firebird 2 and later
   ([#127](https://github.com/madorin/fibplus/pull/127)).
-- A detail linked to a binary BLOB field of its master was not opened again when only the BLOB
-  changed, so it kept the rows of the previous master row. The dataset keeps a copy of each BLOB
-  it sent as a master parameter, until it closes, and compares the BLOB of the current master row
-  with it ([#123](https://github.com/madorin/fibplus/pull/123)).
-- A string element of an array with a multibyte character set, such as `CHAR(3) CHARACTER SET
-  UTF8`, took as many characters as its bytes had room for: when the connection has the charset
-  of the column, the server stores the bytes without counting the characters, and the element
-  could not be read afterwards ("string truncation"). With Delphi 2009 and later the characters
-  are counted now: the blanks beyond the length are dropped, as the server does, and a longer
-  string raises an error, as one longer than the bytes did
+- A detail linked to a binary BLOB field of its master kept the rows of the previous master row when
+  only the BLOB changed ([#123](https://github.com/madorin/fibplus/pull/123)).
+- A string element of an array with a multibyte character set could be stored longer than declared,
+  and then not be read ("string truncation"). With Delphi 2009 and later its characters are counted
+  now, and a longer string raises an error
   ([#130](https://github.com/madorin/fibplus/pull/130)).
-- `TFIBWideStringField` (a `UTF8` or `UNICODE_FSS` column) cut a value to `Size` UTF-16 units,
-  although `Size` counts characters and one outside the BMP, such as an emoji, takes two units:
-  `AsString` and `Value` lost the last characters or half of one, and an emoji written to a
-  `VARCHAR(1)` was stored as `U+FFFD`. Values that fill the column and values with many non-ASCII
-  characters also wrote past the end of a buffer. A value that needs more bytes than the column has
-  raises an error that names the field, instead of "Malformed string" from the server. `Size` does
-  not change. Before Delphi 2009, `Value` still returns at most `Size` units
-  ([#137](https://github.com/madorin/fibplus/pull/137), thanks to Ertan Kucukoglu). See
+- `TFIBWideStringField` (a `UTF8` or `UNICODE_FSS` column) lost the end of a value with characters
+  outside the BMP, such as emoji, and long values wrote past the end of a buffer. A value with more
+  bytes than the column has raises an error that names the field. Before Delphi 2009, `Value` still
+  returns at most `Size` units ([#137](https://github.com/madorin/fibplus/pull/137), thanks to Ertan
+  Kucukoglu). See
   [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-wide-string-fields).
+- With the define `UNICODE_TO_STRING_FIELDS`, `AsString` of a `TFIBStringField` lost the end of such
+  a value too (Delphi 2009 and later), and an emoji assigned to a `VARCHAR(1)` was stored as `NULL`
+  ([#139](https://github.com/madorin/fibplus/pull/139), thanks to Ertan Kucukoglu). See
+  [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-string-fields).
+- A value cut to the bytes of a string field could lose one character more than needed.
 - `AsNativeData` of a string field for a column of at most 20 bytes lost the last byte of a full
-  column and returned the unused bytes after a shorter value.
+  column and returned unused bytes after a shorter value.
 - A persistent `TFIBWideStringField` whose column was larger at the next `Open` wrote past the end
   of its buffer.
 - With the define `UNICODE_TO_STRING_FIELDS`, `Locate` with `loCaseInsensitive` or `loPartialKey`,
-  and `ExtLocate` with `eloWildCards`, did not find existing values: a text key with
-  non-ASCII characters on a column of the system code page, a partial key or a mask even in plain
-  ASCII, and the same on `OCTETS` columns and calculated or lookup string fields
+  and `ExtLocate` with `eloWildCards`, did not find existing values of columns in the system code
+  page, `OCTETS` columns, and calculated or lookup fields
   ([#138](https://github.com/madorin/fibplus/pull/138), thanks to Ertan Kucukoglu).
-- `Locate` on a string field of the system code page found a similar value when the key has a
-  character that the code page lacks (`SCHOOŁ` found `SCHOOL`). Such a key matches no
-  row now (Delphi 2009 and later), unless `UnsupportedChars` allows the replacement. See
+- `Locate` found a similar value when the key has a character that the system code page lacks
+  (`SCHOOŁ` found `SCHOOL`). Such a key matches no row now (Delphi 2009 and later), unless
+  `UnsupportedChars` allows the replacement. See
   [Upgrading](Docs/guide/upgrading.md#locate-with-unsupported-characters).
-- With the define `UNICODE_TO_STRING_FIELDS`, `AsString` of a `TFIBStringField` lost text that fits
-  a `UTF8` column (Delphi 2009 and later): the value was cut to `Size` UTF-16 units, although
-  `Size` counts characters and one outside the BMP, such as an emoji, takes two units. An emoji
-  assigned to a `VARCHAR(1)` was stored as `NULL`. A longer value is still cut, now after `Size`
-  characters ([#139](https://github.com/madorin/fibplus/pull/139), thanks to Ertan
-  Kucukoglu). See
-  [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-string-fields).
-- A value cut to the bytes of a string field could lose one character more than needed.
 
 #### Events
 
 - After a lost connection was restored, `TSIBfibEventAlerter` with `AutoRegister` stayed
-  `Registered` with the events of the old connection and received nothing: a lost connection
-  closes without `BeforeDisconnect`. It registers again after the connect now.
-- Unregistering the events, closing the database or freeing the alerter in `OnEventAlert` could
-  hang the application, when the alerter had more than 15 events or the database several alerters.
-  Fixed for Delphi 2009 and later.
-- The fix is more complete in FIBPlus 8.0.2: `TFIBEventAlerter` also reports the loss of the event
-  connection in `OnError`. In 7.9 the alerter stays `Registered` and receives nothing, without an
-  error, until the database is reconnected. Consider migrating to FIBPlus 8 if your application
-  depends on events ([#136](https://github.com/madorin/fibplus/pull/136)). See
-  [Lost event connection](https://github.com/madorin/fibplus/blob/master/Docs/guide/events-and-monitoring.md#lost-event-connection).
+  `Registered` but received nothing. It registers again now. The loss itself is still not reported
+  in 7.9; FIBPlus 8.0.2 reports it in `OnError`
+  ([#136](https://github.com/madorin/fibplus/pull/136)).
+- Unregistering the events, closing the database or freeing the alerter in `OnEventAlert` could hang
+  the application, when the alerter had more than 15 events or the database several alerters. Fixed
+  for Delphi 2009 and later.
 
 #### Schema cache
 
-- A database created again under the name of a dropped one got the metadata of the dropped one
-  (primary key, parameters of `TpFIBStoredProc`, dataset and error message repository entries):
-  the caches are kept per database name, and `CreateDatabase` and `DropDatabase` did not clear
-  them. Each dropped database also left its entries in memory
+- A database created again under the name of a dropped one got the metadata of the dropped one, such
+  as primary keys and stored procedure parameters
   ([#118](https://github.com/madorin/fibplus/pull/118)).
 
 #### IDE, editors and packages
 
-- Closing the script window of the SQL editor while a script was running freed it under the
-  running script and raised an access violation. It stays open until the script ends. The window
-  also outlives the SQL editor: it no longer uses a database freed meanwhile, and the
-  **Run SQLScript** button of another editor gives it the database of that editor. After a script
-  that failed the status bar no longer shows its progress.
-- The design packages of Delphi 6, 7, 2005 and 10 Seattle and later did not require `dcldb`, whose
-  units install the registration of field classes. When the IDE loaded the FIBPlus package before
-  it, which Delphi 13 can do, the registration failed with "Invalid field registration" and no
-  component appeared on the palette ([#112](https://github.com/madorin/fibplus/issues/112)).
+- Closing the script window of the SQL editor while a script was running raised an access violation.
+  It stays open until the script ends. The window no longer uses a database freed meanwhile, and
+  **Run SQLScript** of another editor gives it the database of that editor.
+- The design packages of Delphi 6, 7, 2005 and 10 Seattle and later did not require `dcldb`, so the
+  registration could fail with "Invalid field registration" and no component appeared on the palette
+  ([#112](https://github.com/madorin/fibplus/issues/112)).
 
 ## [7.9.3] - 2026-12-01
 
@@ -1524,6 +1474,7 @@ made since the repository was created in November 2016.
   [#81](https://github.com/madorin/fibplus/pull/81)).
 - Compiler warnings and hints ([#15](https://github.com/madorin/fibplus/pull/15)).
 
+[7.9.4]: https://github.com/madorin/fibplus/releases/tag/v7.9.4
 [7.9.3]: https://github.com/madorin/fibplus/releases/tag/v7.9.3
 [7.9.2]: https://github.com/madorin/fibplus/releases/tag/v7.9.2
 [7.9.1]: https://github.com/madorin/fibplus/releases/tag/v7.9.1

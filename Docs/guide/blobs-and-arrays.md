@@ -38,7 +38,7 @@ Query.ExecQuery;
 `LoadFromFile` has two overloads.
 
 - `LoadFromFile(FileName)` reads the whole file into memory and works like `LoadFromStream`: the BLOB is created when the statement runs.
-- `LoadFromFile(FileName, Callback)` creates the BLOB on the server at once, in the transaction of the query, and sets the parameter to its ID. The file is read in chunks. `Callback` is a `TCallBackBlobReadWrite` that gets the progress and can stop the transfer.
+- `LoadFromFile(FileName, Callback)` creates the BLOB on the server at once, in the transaction of the query, and sets the parameter to its ID. The file is read in chunks. `Callback` is a `TCallBackBlobReadWrite` that gets the progress and can stop the transfer: with `Stop` set to `True` the new BLOB is discarded, the parameter keeps its value, and `LoadFromFile` ends with a silent `EAbort`.
 
 ```delphi
 Query.ParamByName('BODY').LoadFromFile('D:\Data\report.pdf');
@@ -113,7 +113,7 @@ A memo field returns and accepts text through `AsString`, `AsWideString`, and `A
 
 ### Progress and cancel
 
-`OnReadBlobField` and `OnWriteBlobField` report `BlobSize` and `Progress` during a BLOB transfer. Set `Stop` to `True` to cancel.
+`OnReadBlobField` and `OnWriteBlobField` report `BlobSize` and `Progress` during a BLOB transfer. Set `Stop` to `True` to cancel. A stopped write discards the new BLOB and ends the `Post` with a silent `EAbort` before the row is sent; the row stays in edit, so `Post` can be called again, and `Cancel` brings back the old value. A stopped read raises nothing and returns the part read so far, padded to the full size: do not post it back.
 
 ### Computed BLOB fields
 

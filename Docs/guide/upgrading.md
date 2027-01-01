@@ -8,7 +8,7 @@ Find the version you use now, then read every section above it, from the one jus
 
 | Version | Status | Notes |
 |---------|--------|-------|
-| [7.9.4](#794) | Unreleased | Bug fixes. |
+| [7.9.4](#794) | 2027-01-01 | `TFIBDatabase.UnsupportedChars` for the characters that a code page lacks, `TFIBWideStringField.ServerSize`, and bug fixes. |
 | 7.9.3 | 2026-12-01 | `TFIBXSQLVAR.ServerNullable` for the nullability described by the server, and bug fixes. |
 | [7.9.2](#792) | 2026-11-01 | `EFIBError.ErrorArgument` for the string arguments of the status vector, the Delphi XE, XE6 and XE8 packages renamed, and many bug fixes. |
 | [7.9.1](#791) | 2026-10-09 | Text in the code page of each column's character set, *Firebird 4+* statement and idle timeouts and read consistency, *Firebird 5+* parallel workers, an FMX login dialog package, and many bug fixes. |
@@ -17,6 +17,12 @@ Find the version you use now, then read every section above it, from the one jus
 ## 7.9.4
 
 ### Changed behavior
+
+#### DropDatabase
+
+`TFIBDatabase.DropDatabase` closes the connection as `Close` does, with the drop in place of the detach. `BeforeDisconnect` and `AfterDisconnect` run, every transaction of the database ends with its `TimeoutAction`, its datasets close and its queries free their statements. Before, only the drop ran, and the components kept handles of the dropped attachment.
+
+Code that handles `BeforeDisconnect` or `AfterDisconnect` and must not run for a drop: test your own flag set around `DropDatabase`. A drop the server refuses (another attachment uses the database) raises as before, but the transactions and datasets are already closed then.
 
 #### Characters outside the BMP in wide string fields
 
