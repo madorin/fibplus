@@ -1,6 +1,6 @@
 # Changelog
 
-## [8.0.2] - Unreleased
+## [8.0.2] - 2027-01-01
 
 ### Added
 
@@ -15,98 +15,67 @@
 ### Changed
 
 - The error "Cannot transliterate" names the character, its position, and the field or parameter,
-  instead of quoting the value
-  ([#134](https://github.com/madorin/fibplus/issues/134)).
+  instead of quoting the value ([#134](https://github.com/madorin/fibplus/issues/134)).
 - `Stop` in a BLOB progress callback (`OnReadBlobField`, `OnWriteBlobField`,
-  `TFIBXSQLVAR.LoadFromFile(FileName, Callback)`, `FileToBlob`, `BlobToFile`) cancels the
-  transfer and ends the operation with a silent `EAbort`, as `AfterFetchRecord` does with
-  `StopFetching`. A stopped read returned the part read so far as the whole value, padded to its
-  size, and a later `Post` could write it back; it keeps nothing now, and the next access reads
-  the BLOB again. A stopped write discards the new BLOB: the parameter keeps its value, and the
-  row stays in edit with its old BLOB, so `Post` can be called again (it raised "Invalid BLOB
-  handle", or left the ID of the cancelled BLOB in the parameter for the next `ExecQuery`).
-  `BlobToFile` deletes the incomplete file, also after an error. A write that fails restores the
-  value of a filtered BLOB and cancels the new BLOB. `LoadFromFile` and `FileToBlob` no longer
-  call the callback a second time after the last segment. See
-  [Upgrading](Docs/guide/upgrading.md#802).
+  `TFIBXSQLVAR.LoadFromFile(FileName, Callback)`, `FileToBlob`, `BlobToFile`) cancels the transfer
+  and ends the operation with a silent `EAbort`. A stopped read keeps no partial value, a stopped
+  write leaves the row in edit with its old BLOB, and `BlobToFile` deletes the incomplete file, also
+  after an error. A write that fails also discards the new BLOB, and the callback is no longer called
+  twice after the last segment. See
+  [Upgrading](Docs/guide/upgrading.md#stop-in-a-blob-progress-callback).
 - `TFIBDatabase.Open` attaches from several threads at the same time with a thread-safe client
-  library (Firebird 2.5 and later, InterBase 2009 and later). The attach ran inside a lock of the
-  process, so a server that accepted the connection and did not answer held every other connect
-  until it timed out. Older and unknown clients keep the lock
-  ([#110](https://github.com/madorin/fibplus/pull/110)). See
+  library (Firebird 2.5 and later, InterBase 2009 and later), so a server that does not answer no
+  longer holds every other connect ([#110](https://github.com/madorin/fibplus/pull/110)). See
   [Upgrading](Docs/guide/upgrading.md#parallel-attach).
-- `ApplyUpdates` acts on every `UpdateAction` of `OnUpdateRecord`, as the VCL `TUpdateAction`
-  defines them: a handler that leaves `uaFail` raises an error that goes to `OnUpdateError`,
-  `uaAbort` ends the run with a silent `EAbort`, `uaApplied` marks the row applied, and `uaSkip`
-  leaves it pending with `UpdatesPending` `True`. Before, all four sent nothing and kept the row
-  pending, so the next `ApplyUpdates` called the handler for it again, and a skipped row left
-  `UpdatesPending` `False` ([#131](https://github.com/madorin/fibplus/pull/131), thanks to
-  Oberon82). `CommitUpdatesToCache` marks only the rows that `ApplyUpdatesToDatabase` applied:
-  `Post` and `Delete` with `AutoCommit` and `TFIBDatabase.ApplyUpdates` marked skipped rows and
-  rows changed after `ApplyUpdatesToDatabase` as applied, and lost them. `UpdatesPending` follows
-  `CountUpdatesPending`. With `UseExecuteBlock` a deleted row became unmodified after its batch,
-  and showed again, and the rows of a batch skipped in `OnUpdateError` were marked unmodified. See
+- `ApplyUpdates` acts on every `UpdateAction` of `OnUpdateRecord`, as the VCL defines them: `uaFail`
+  raises an error that goes to `OnUpdateError`, `uaAbort` ends the run with a silent `EAbort`,
+  `uaApplied` marks the row applied, and `uaSkip` leaves it pending. Before, all four sent nothing
+  and kept the row pending. `CommitUpdatesToCache` marks only the rows that `ApplyUpdatesToDatabase`
+  applied, so skipped or changed rows are no longer lost, and `UpdatesPending` follows
+  `CountUpdatesPending`. With `UseExecuteBlock` the deleted rows of a batch no longer show again, and
+  the rows of a skipped batch stay pending
+  ([#131](https://github.com/madorin/fibplus/pull/131), thanks to Oberon82). See
   [Upgrading](Docs/guide/upgrading.md#onupdaterecord-actions).
 
 ### Fixed
 
 #### Connection and transactions
 
-- A prepared query or dataset that was given a transaction of another database moved there with
-  its statement still prepared on the old connection, also in 7.9, and failed with "invalid
-  transaction handle" (SQLSTATE 08003); the statement was freed later through the new
-  connection. It is now closed and prepared again, as when `Database` is changed. A transaction
-  of the same database still keeps the statement prepared
+- A prepared query or dataset that was given a transaction of another database failed with
+  "invalid transaction handle". It is closed and prepared again now
   ([#128](https://github.com/madorin/fibplus/pull/128)).
-- `DropDatabase` only dropped the database, also in 7.9: the transactions, among them the
-  internal one, stayed active and the queries prepared with handles of the dropped attachment.
-  `Free` of the `TFIBDatabase` raised "invalid transaction handle", and on a database created
-  again with the same object `Commit`, `StartTransaction` and the internal metadata queries
-  failed ("invalid statement handle"). It closes now as `Close` does, with the drop in place of
-  the detach: `BeforeDisconnect` and `AfterDisconnect` run, the transactions end, the datasets
-  close. The dataset and error message caches of the database are cleared too, also by
-  `CreateDatabase` ([#125](https://github.com/madorin/fibplus/pull/125),
+- `DropDatabase` left the transactions active and the queries prepared with handles of the dropped
+  attachment, so a later `Free`, `Commit` or `StartTransaction` failed. It closes the connection as
+  `Close` does now ([#125](https://github.com/madorin/fibplus/pull/125),
   [#122](https://github.com/madorin/fibplus/pull/122)). See
   [Upgrading](Docs/guide/upgrading.md#dropdatabase).
-- `IndexOfDBConst`, `DBParamByDPB` and `ConnectParams` took a `DBParams` line whose name only
-  starts with the given one, also in 7.9: `ConnectParams.Password` read a `password_enc` line, and
-  setting it replaced that line (or deleted it, with `''`); `shutdown` found `shutdown_delay`. The
-  whole name is compared now, with or without `isc_dpb_` on either side, in any case
-  ([#121](https://github.com/madorin/fibplus/pull/121)).
+- `IndexOfDBConst`, `DBParamByDPB` and `ConnectParams` took a `DBParams` line whose name only starts
+  with the given one: `ConnectParams.Password` read, replaced or deleted a `password_enc` line. The
+  whole name is compared now ([#121](https://github.com/madorin/fibplus/pull/121)).
 
 #### Queries and parameters
 
-- `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks, also in
-  7.9 with Delphi 2009 and later: the value went through an `AnsiString`
+- A `BOOLEAN` parameter set to `NULL` after a value given before the first `Prepare` received
+  `FALSE` ([#116](https://github.com/madorin/fibplus/pull/116)).
+- `AsBcd` of a parameter raised "Invalid data conversion" for a value of 39 digits, such as the
+  limits of `INT128`, and sent a value of 19 digits, such as `High(Int64)`, as `INT128`, which
+  Firebird 3 and earlier do not know ([#114](https://github.com/madorin/fibplus/pull/114)).
+- `TFIBDatabase.QueryValueAsStr` lost the characters that the system code page lacks
   ([#119](https://github.com/madorin/fibplus/pull/119)).
 - `BatchOutput` and `BatchInput` returned `False` with `TFIBOutputDelimitedFile` and
-  `TFIBInputDelimitedFile`, also in 7.9, although the rows were written or read
+  `TFIBInputDelimitedFile`, although the rows were written or read
   ([#129](https://github.com/madorin/fibplus/pull/129)).
-- `TFIBOutputDelimitedFile` wrote dates and times in the regional format, also in 7.9, without
-  milliseconds, so `BatchInput` with `TFIBInputDelimitedFile` failed on a 12 hour time and read
-  `dd/mm/yyyy` as `mm/dd/yyyy`. It writes
-  `yyyy-mm-dd` and `hh:nn:ss.zzz` now, with the time zone after a value that has one; the
-  virtual `ColumnText` gives the text of a column
+- `TFIBOutputDelimitedFile` wrote dates and times in the regional format, which
+  `TFIBInputDelimitedFile` could fail to read or read wrong. It writes the ISO format with
+  milliseconds now; the virtual `ColumnText` gives the text of a column
   ([#124](https://github.com/madorin/fibplus/pull/124)). See
   [Upgrading](Docs/guide/upgrading.md#dates-and-times-in-delimited-batch-files).
-- Setting `Stop` in a BLOB write callback (`TFIBXSQLVAR.LoadFromFile`, `FileToBlob`,
-  `TFIBDataSet.OnWriteBlobField`) called address 0 and raised an access violation, also in 7.9:
-  `isc_cancel_blob` was never loaded from the client library
+- `Stop` in a BLOB write callback raised an access violation
   ([#115](https://github.com/madorin/fibplus/pull/115)).
-- `IFIBClientLibrary.isc_blob_lookup_desc`, `isc_blob_set_desc`, `isc_add_user`,
-  `isc_delete_user` and `isc_modify_user` called address 0, also in 7.9: they were never loaded.
-  They are loaded now when the client library has them, and raise `EFIBAPICallException`
-  otherwise, as `isc_array_lookup_desc` and `isc_array_set_desc`, which always raised and are
-  loaded now too.
-- A `BOOLEAN` parameter set to `NULL` (`IsNull`, `Clear`) after a value given before the first
-  `Prepare` received `FALSE`, also in 7.9: the value was converted to the type of the parameter
-  without looking at `NULL`. A `NULL` parameter is no longer converted
-  ([#116](https://github.com/madorin/fibplus/pull/116)).
-- `AsBcd` of a parameter raised "Invalid data conversion" for a value of 39 digits, such as the
-  limits of `INT128`, also in 7.9, and sent a value of 19 digits, such as `High(Int64)`, as
-  `INT128`, which Firebird 3 and earlier do not know: `StrToBcd` pads an odd number of digits with
-  a zero decimal, so the value had one digit too many. Zero decimals are dropped now when the
-  digits do not fit with them ([#114](https://github.com/madorin/fibplus/pull/114)).
+- `isc_blob_lookup_desc`, `isc_blob_set_desc`, `isc_add_user`, `isc_delete_user` and
+  `isc_modify_user` of `IFIBClientLibrary` called address 0, and `isc_array_lookup_desc` and
+  `isc_array_set_desc` always raised. They work now when the client library has them, and raise
+  `EFIBAPICallException` otherwise.
 
 #### Character sets
 
@@ -117,118 +86,84 @@
 
 #### Datasets and fields
 
-- A dataset stored a string or binary value that starts with a zero byte (`CHARACTER SET
-  OCTETS`, `VARBINARY`) as `NULL`, also in 7.9: `EmptyStrToNull`, on by default, took it for an
-  empty string. When the length of the value is known (`AsString`, `AsOctetsData`), only a
-  length of 0 is empty now ([#120](https://github.com/madorin/fibplus/pull/120)).
-- `ApplyUpdates` did not lower `CountUpdatesPending` for the rows it applied, also in 7.9, so the
-  count grew with every apply until `CommitUpdatesToCache`. `RevertRecord` and `Undelete` take
-  `UpdatesPending` from it, which could then stay `True` with nothing to send. The count is now
-  taken from the cached rows after each apply, also after a failed one
-  ([#117](https://github.com/madorin/fibplus/pull/117)). `Open` did not reset the count either,
-  also in 7.9: a dataset closed with cached updates started with the old count after `Open`.
-- `ApplyUpdatesToDatabase`, which leaves the rows with their cached status until
-  `CommitUpdatesToCache`, set `UpdatesPending` to `False`. When `TFIBDatabase.ApplyUpdates` failed
-  at a later dataset, the earlier ones reported nothing pending, and `CancelUpdates` did nothing
-  after the rollback. `UpdatesPending` stays `True` now until `CommitUpdatesToCache`
+- A string or binary value that starts with a zero byte (`CHARACTER SET OCTETS`, `VARBINARY`) was
+  stored as `NULL` with `EmptyStrToNull`, which is on by default
+  ([#120](https://github.com/madorin/fibplus/pull/120)).
+- `ApplyUpdates` and `Open` did not lower `CountUpdatesPending`, so `UpdatesPending` could stay
+  `True` with nothing to send ([#117](https://github.com/madorin/fibplus/pull/117)).
+- `ApplyUpdatesToDatabase` set `UpdatesPending` to `False` although the rows stay pending until
+  `CommitUpdatesToCache`, so `CancelUpdates` did nothing after a failed `TFIBDatabase.ApplyUpdates`
   ([#126](https://github.com/madorin/fibplus/pull/126)). See
   [Upgrading](Docs/guide/upgrading.md#updatespending-after-applyupdatestodatabase).
-- With `poProtectedEdit` a posted row was not locked again when it was edited after the update
-  transaction had ended, also in 7.9: after a commit while it was still in the buffers of the
-  dataset, such as the current row, and always after a rollback. Another user could edit the
-  row meanwhile. After a rollback the next `Edit` also reads the row again, so it shows the values
-  that are in the database ([#132](https://github.com/madorin/fibplus/pull/132)).
-- `BookmarkValid` and `CompareBookmarks` of a closed or not yet opened dataset raised an access
-  violation, also in 7.9, for example when a grid checked its saved bookmarks while the dataset
-  was closed. `BookmarkValid` returns `False` there now, also with `cmkLimitedBufferSize`, which
-  returned `True`; `CompareBookmarks` compares the record numbers
+- With `poProtectedEdit` a posted row that was edited again after the update transaction had ended
+  was not locked, so another user could edit it too. After a rollback the next `Edit` also reads the
+  row again ([#132](https://github.com/madorin/fibplus/pull/132)).
+- `BookmarkValid` and `CompareBookmarks` of a closed dataset raised an access violation, for example
+  when a grid checked its saved bookmarks
   ([#133](https://github.com/madorin/fibplus/pull/133)).
-- With `psAskRecordCount` a dataset whose `SelectSQL` has a column without a name (`SUM(X)`, an
-  expression, a `UNION`) or two columns of the same name (a `JOIN`) did not open on Firebird 2
-  and later, also in 7.9: the count query puts `SelectSQL` in a derived table, which needs a
-  distinct name for every column. The count query names the columns itself now
+- With `psAskRecordCount` a dataset whose `SelectSQL` has unnamed columns (`SUM(X)`, a `UNION`) or
+  two columns of the same name (a `JOIN`) did not open on Firebird 2 and later
   ([#127](https://github.com/madorin/fibplus/pull/127)).
-- A detail linked to a binary BLOB field of its master was not opened again when only the BLOB
-  changed, also in 7.9, so it kept the rows of the previous master row. The dataset keeps a copy
-  of each BLOB it sent as a master parameter, until it closes, and compares the BLOB of the
-  current master row with it ([#123](https://github.com/madorin/fibplus/pull/123)).
-- A string element of an array with a multibyte character set, such as `CHAR(3) CHARACTER SET
-  UTF8`, took as many characters as its bytes had room for, also in 7.9: when the connection has
-  the charset of the column, the server stores the bytes without counting the characters, and
-  the element could not be read afterwards ("string truncation"). The characters are counted
-  now: the blanks beyond the length are dropped, as the server does, and a longer string raises
-  an error, as one longer than the bytes did ([#130](https://github.com/madorin/fibplus/pull/130)).
-- `TFIBWideStringField` (a `UTF8` or `UNICODE_FSS` column) cut a value to `Size` UTF-16 units, also
-  in 7.9, although `Size` counts characters and one outside the BMP, such as an emoji, takes two
-  units: `AsString` and `Value` lost the last characters or half of one, and an emoji written to a
-  `VARCHAR(1)` was stored as `U+FFFD`. Values that fill the column and values with many
-  non-ASCII characters also wrote past the end of a buffer. A value that needs more bytes than the
-  column has raises an error that names the field, instead of "Malformed string" from the server.
-  `Size` does not change ([#137](https://github.com/madorin/fibplus/pull/137), thanks to Ertan
-  Kucukoglu). See [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-wide-string-fields).
-- `AsNativeData` of a string field for a column of at most 20 bytes lost the last byte of a full
-  column, also in 7.9, and returned the unused bytes after a shorter value.
-- A persistent `TFIBWideStringField` whose column was larger at the next `Open` wrote past the end
-  of its buffer, also in 7.9.
-- With the define `UNICODE_TO_STRING_FIELDS`, `Locate` with `loCaseInsensitive` or `loPartialKey`,
-  and `ExtLocate` with `eloWildCards`, did not find existing values, also in 7.9: a text key with
-  non-ASCII characters on a column of the system code page, a partial key or a mask even in plain
-  ASCII, and the same on `OCTETS` columns and calculated or lookup string fields
-  ([#138](https://github.com/madorin/fibplus/pull/138), thanks to Ertan Kucukoglu).
-- `Locate` on a string field of the system code page found a similar value when the key has a
-  character that the code page lacks (`SCHOOŁ` found `SCHOOL`), also in 7.9. Such a key matches
-  no row now, unless `UnsupportedChars` allows the replacement. See
-  [Upgrading](Docs/guide/upgrading.md#locate-with-unsupported-characters).
-- With the define `UNICODE_TO_STRING_FIELDS`, `AsString` of a `TFIBStringField` lost text that fits
-  a `UTF8` column, also in 7.9: the value was cut to `Size` UTF-16 units, although `Size` counts
-  characters and one outside the BMP, such as an emoji, takes two units. An emoji assigned to a
-  `VARCHAR(1)` was stored as `NULL`. A longer value is still cut, now after `Size` characters
+- A detail linked to a binary BLOB field of its master kept the rows of the previous master row when
+  only the BLOB changed ([#123](https://github.com/madorin/fibplus/pull/123)).
+- A string element of an array with a multibyte character set could be stored longer than declared,
+  and then not be read ("string truncation"). Its characters are counted now, and a longer string
+  raises an error ([#130](https://github.com/madorin/fibplus/pull/130)).
+- `TFIBWideStringField` (a `UTF8` or `UNICODE_FSS` column) lost the end of a value with characters
+  outside the BMP, such as emoji, and long values wrote past the end of a buffer. A value with more
+  bytes than the column has raises an error that names the field
+  ([#137](https://github.com/madorin/fibplus/pull/137), thanks to Ertan Kucukoglu). See
+  [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-wide-string-fields).
+- With the define `UNICODE_TO_STRING_FIELDS`, `AsString` of a `TFIBStringField` lost the end of such
+  a value too, and an emoji assigned to a `VARCHAR(1)` was stored as `NULL`
   ([#139](https://github.com/madorin/fibplus/pull/139), thanks to Ertan Kucukoglu). See
   [Upgrading](Docs/guide/upgrading.md#characters-outside-the-bmp-in-string-fields).
-- A value cut to the bytes of a string field could lose one character more than needed, also in 7.9.
+- A value cut to the bytes of a string field could lose one character more than needed.
+- `AsNativeData` of a string field for a column of at most 20 bytes lost the last byte of a full
+  column and returned unused bytes after a shorter value.
+- A persistent `TFIBWideStringField` whose column was larger at the next `Open` wrote past the end
+  of its buffer.
+- With the define `UNICODE_TO_STRING_FIELDS`, `Locate` with `loCaseInsensitive` or `loPartialKey`,
+  and `ExtLocate` with `eloWildCards`, did not find existing values of columns in the system code
+  page, `OCTETS` columns, and calculated or lookup fields
+  ([#138](https://github.com/madorin/fibplus/pull/138), thanks to Ertan Kucukoglu).
+- `Locate` found a similar value when the key has a character that the system code page lacks
+  (`SCHOOŁ` found `SCHOOL`). Such a key matches no row now, unless `UnsupportedChars` allows the
+  replacement. See [Upgrading](Docs/guide/upgrading.md#locate-with-unsupported-characters).
 
 #### Events
 
 - `TFIBEventAlerter` reports the loss of the event connection to `OnError` and cancels the
-  registrations. It stayed registered and received no more events, without an error, also when the
-  whole connection was lost. `RegisterEvents` raises until the database is reconnected, because the
-  client accepts registrations on that attachment but never delivers their events
+  registrations. Before, it stayed registered and received nothing, without an error.
+  `RegisterEvents` raises until the database is reconnected
   ([#136](https://github.com/madorin/fibplus/pull/136), thanks to Ertan Kucukoglu). See
   [Upgrading](Docs/guide/upgrading.md#lost-event-connection).
-- Unregistering the events, closing the database or freeing the alerter in `OnEventAlert`,
-  `OnError` or another synchronized call could hang the application, when the alerter had more than
-  15 events or the database several alerters.
 - After a lost connection was restored, an alerter with `AutoRegister` could stay without events.
+- Unregistering the events, closing the database or freeing the alerter in `OnEventAlert`, `OnError`
+  or another synchronized call could hang the application, when the alerter had more than 15 events
+  or the database several alerters.
 
 #### Schema cache
 
-- A database created again under the name of a dropped one got the table and stored procedure
-  metadata of the dropped one (primary key, parameters of `TFIBStoredProc`), also in 7.9: the
-  caches are kept per database name, and `CreateDatabase` and `DropDatabase` did not clear them.
-  Each dropped database also left its entries in memory
+- A database created again under the name of a dropped one got the metadata of the dropped one, such
+  as primary keys and stored procedure parameters
   ([#118](https://github.com/madorin/fibplus/pull/118)).
 
 #### IDE, editors and packages
 
-- The design packages did not require `dcldb`, whose units install the registration of field
-  classes. When the IDE loaded `dclFIBCore` before it, which Delphi 13 can do, the registration
-  failed with "Invalid field registration" and no component appeared on the palette
+- The design packages did not require `dcldb`, so the registration could fail with "Invalid field
+  registration" and no component appeared on the palette
   ([#112](https://github.com/madorin/fibplus/issues/112)).
-- Delphi 13 could crash or hang with an access violation when it was closed, or when the package
-  was disabled, since 8.0.0: unloading `dclFIBCore` changed the SQL file extensions in the editor
-  options of the IDE. They are added at the first **Edit in code editor** now, instead of when the
-  package is loaded, and stay ([#113](https://github.com/madorin/fibplus/issues/113)).
-- Closing the script window of the SQL editor while a script was running freed it under the running
-  script and raised an access violation, also in 7.9. It stays open until the script ends. The
-  window also outlives the SQL editor: it no longer uses a database freed meanwhile, and the
-  **Run SQLScript** button of another editor gives it the database of that editor. After a script that
-  failed the status bar no longer shows its progress.
-- The SQL editor showed the caret position twice, in the editor and in the status bar, also in 7.9.
-  Only the status bar shows it now, and it follows every change: it was empty until the first key
-  or click, waited for the key to be released, and kept "Modified" after the text was restored or
-  another statement was selected. The script window has the position in its status bar too. An
-  editor registered with `RegisterFIBSQLTextEditor` can report its changes through the optional
-  `IFIBSQLTextEditorStatus`.
+- Delphi 13 could crash or hang when it was closed, or when the package was disabled, since 8.0.0:
+  unloading `dclFIBCore` changed the SQL file extensions in the editor options of the IDE. They are
+  added at the first **Edit in code editor** now, and stay
+  ([#113](https://github.com/madorin/fibplus/issues/113)).
+- Closing the script window of the SQL editor while a script was running raised an access violation.
+  It stays open until the script ends. The window no longer uses a database freed meanwhile, and
+  **Run SQLScript** of another editor gives it the database of that editor.
+- The SQL editor showed the caret position twice. Only the status bar shows it now, up to date after
+  every change, also in the script window. An editor registered with `RegisterFIBSQLTextEditor` can
+  report its changes through the optional `IFIBSQLTextEditorStatus`.
 
 ## [8.0.1] - 2026-12-01
 
@@ -2113,6 +2048,7 @@ made since the repository was created in November 2016.
   [#81](https://github.com/madorin/fibplus/pull/81)).
 - Compiler warnings and hints ([#15](https://github.com/madorin/fibplus/pull/15)).
 
+[8.0.2]: https://github.com/madorin/fibplus/releases/tag/v8.0.2
 [8.0.1]: https://github.com/madorin/fibplus/releases/tag/v8.0.1
 [8.0.0]: https://github.com/madorin/fibplus/releases/tag/v8.0.0
 [7.9.1]: https://github.com/madorin/fibplus/releases/tag/v7.9.1
