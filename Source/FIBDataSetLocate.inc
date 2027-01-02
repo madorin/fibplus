@@ -498,6 +498,28 @@ var
   ConvBcd: TBcd; // Firebird 4 values converted for comparison
   fdt: TFieldType;
   CodePage: Word;
+
+  //------------------------------------------------------------------------------
+  // 2027-01-02: Ertan
+  // A full inline value has no terminator. Its slot is measured in bytes,
+  // even if Size counts characters or DataSize includes a wide terminator.
+  function InlineTextLength: Integer;
+  var
+    LLimit: Integer;
+  begin
+    if fi <> nil then
+      LLimit := fi^.fdDataSize
+    else
+      LLimit := TField(fl.List^[i]).Size;
+    Result := 0;
+    while Result < LLimit do
+    begin
+      if PAnsiChar(p)[Result] = #0 then
+        Break;
+      Inc(Result);
+    end;
+  end;
+
   function UDFCompStr(const s:AnsiString):Integer;
   begin
    Result:=CompareFieldValues(TField(fl.List^[i]),KeyValues[i],s )
@@ -770,9 +792,7 @@ begin
              end
              else
              begin
-              L := Length(PAnsiChar(p));
-              if L>TField(fl.List^[i]).Size then
-               L:=TField(fl.List^[i]).Size;
+              L := InlineTextLength;
               if poTrimCharFields in Self.Options then
                while (L>0) and (PAnsiChar(p)[L-1]=' ') do
                 Dec(L);
@@ -801,9 +821,7 @@ begin
              end
              else
              begin
-              L := Length(PAnsiChar(p));
-              if L>TField(fl.List^[i]).Size then
-               L:=TField(fl.List^[i]).Size;
+              L := InlineTextLength;
 
               if poTrimCharFields in Self.Options then
               while (L>0) and (PAnsiChar(p)[L-1]=' ') do
@@ -860,9 +878,7 @@ begin
                 end
                 else
                 begin
-                  L := Length(PAnsiChar(p));
-                  if L>TField(fl.List^[i]).DataSize-1 then
-                   L:=TField(fl.List^[i]).DataSize-1;
+                  L := InlineTextLength;
 
                   if poTrimCharFields in Self.Options then
                   while (L>0) and (PAnsiChar(p)[L-1]= ' ') do
