@@ -345,6 +345,12 @@ type
   private
     // calls in progress, of all threads
     FBusyCount: Integer;
+    // 2027-01-02: Ertan
+    // Local attachments that have yet to open the XNET event channel.
+    FPendingEventConnects: TThreadList;
+    procedure TrackEventConnect(const AHandle: PISC_DB_HANDLE);
+    function FindPendingEventConnect(const AHandle: PISC_DB_HANDLE; const ARemove: Boolean): Boolean;
+    function CloseAttachment(AStatus: PISC_STATUS; AHandle: PISC_DB_HANDLE; AClose: Tisc_detach_database): ISC_STATUS;
 
     procedure BeginCall;
     procedure EndCall;
@@ -909,6 +915,9 @@ begin
   Locked := BeginConnect(db_name, db_name_length);
   try
     Result := Fisc_attach_database(status_vector, db_name_length, db_name, db_handle, parm_buffer_length, parm_buffer);
+    if Locked and
+      (Result = 0) then
+      TrackEventConnect(db_handle);
   finally
     EndConnect(Locked);
   end;
@@ -981,14 +990,28 @@ function TFIBClientLibrary.isc_que_events(status_vector: PISC_STATUS;
   db_handle: PISC_DB_HANDLE; event_id: PISC_LONG; length: Short;
   event_buffer: PAnsiChar; event_function: TISC_CALLBACK;
   event_function_arg: PVoid): ISC_STATUS;
+var
+  LLocked: Boolean;
 begin
-  BeginCall;
+  // 2027-01-02: Ertan
+  // CORE-6142 also affects the first event queue. XNET reads the endpoint
+  // while opening its auxiliary channel. Later queues reuse that channel.
+  LLocked := False;
+  BeginCall();
   try
+    if FindPendingEventConnect(db_handle, False) then
+    begin
+      ConnectLock.Acquire();
+      LLocked := True;
+    end;
     Result := Fisc_que_events(status_vector, db_handle, event_id, length,
-      event_buffer, event_function, event_function_arg)
+      event_buffer, event_function, event_function_arg);
+    if LLocked and
+      (Result = 0) then
+      FindPendingEventConnect(db_handle, True);
   finally
-    EndCall;
-  end
+    EndConnect(LLocked);
+  end;
 end;
 
 function TFIBClientLibrary.isc_wait_for_event(status_vector: PISC_STATUS;
@@ -1221,24 +1244,38 @@ begin
   end
 end;
 
+//------------------------------------------------------------------------------
+// 2027-01-02: Ertan
+// Forget the old handle before the client can recycle it on another thread.
+// A failed close can leave the attachment usable.
+function TFIBClientLibrary.CloseAttachment(AStatus: PISC_STATUS; AHandle: PISC_DB_HANDLE; AClose: Tisc_detach_database): ISC_STATUS;
+var
+  LPending: Boolean;
+begin
+  BeginCall();
+  try
+    LPending := FindPendingEventConnect(AHandle, True);
+    try
+      Result := AClose(AStatus, AHandle);
+      if Result = 0 then
+        LPending := False;
+    finally
+      if LPending then
+        TrackEventConnect(AHandle);
+    end;
+  finally
+    EndCall();
+  end;
+end;
+
 function TFIBClientLibrary.isc_detach_database(status_vector: PISC_STATUS; db_handle: PISC_DB_HANDLE): ISC_STATUS;
 begin
-  BeginCall;
-  try
-    Result := Fisc_detach_database(status_vector, db_handle)
-  finally
-    EndCall;
-  end
+  Result := CloseAttachment(status_vector, db_handle, Fisc_detach_database);
 end;
 
 function TFIBClientLibrary.isc_drop_database(status_vector: PISC_STATUS; db_handle: PISC_DB_HANDLE): ISC_STATUS;
 begin
-  BeginCall;
-  try
-    Result := Fisc_drop_database(status_vector, db_handle)
-  finally
-    EndCall;
-  end
+  Result := CloseAttachment(status_vector, db_handle, Fisc_drop_database);
 end;
 
 function TFIBClientLibrary.isc_dsql_alloc_statement2(const status_vector
@@ -1339,6 +1376,9 @@ begin
   end;
   try
     Result := Fisc_dsql_execute_immediate(status_vector, db_handle, tran_handle, length, statement, dialect, xsqlda);
+    if Locked and
+      (Result = 0) then
+      TrackEventConnect(db_handle);
   finally
     EndConnect(Locked);
   end;
@@ -1892,6 +1932,12 @@ begin
     Fisc_get_client_version(@VersionBuffer[0]);
     // the version text is ASCII
     FVersion := ParseClientVersion(string(PAnsiChar(@VersionBuffer[0])));
+    // 2027-01-02: Ertan
+    // Use the same client version check as BeginConnect.
+    if FIBClientThreadSafe(FVersion) and
+      not LocalConnectThreadSafe(FVersion) and
+      not Assigned(FPendingEventConnects) then
+      FPendingEventConnects := TThreadList.Create();
     // IB2007
     Fisc_dsql_batch_execute_immed :=
       TryGetProcAddr('isc_dsql_batch_execute_immed');
@@ -1918,6 +1964,7 @@ begin
   if Assigned(Ffb_shutdown) and LibraryLoaded and not IsLibrary then
     Ffb_shutdown(0, fb_shutrsn_app_stopped);
   Ffb_shutdown := nil;
+  FreeAndNil(FPendingEventConnects);
   // FreeLibrary is dlclose on POSIX, as LoadLibrary is dlopen
   if LibraryLoaded then
   begin
@@ -1979,6 +2026,39 @@ begin
 {$ELSE}
   TInterlocked.Decrement(FBusyCount);
 {$ENDIF}
+end;
+
+//------------------------------------------------------------------------------
+// 2027-01-02: Ertan
+// isc_que_events receives the handle but no connection string.
+procedure TFIBClientLibrary.TrackEventConnect(const AHandle: PISC_DB_HANDLE);
+begin
+  if Assigned(FPendingEventConnects) and
+    Assigned(AHandle) and
+    Assigned(AHandle^) then
+    FPendingEventConnects.Add(AHandle^);
+end;
+
+//------------------------------------------------------------------------------
+// Release the list before waiting for ConnectLock or calling the client.
+function TFIBClientLibrary.FindPendingEventConnect(const AHandle: PISC_DB_HANDLE; const ARemove: Boolean): Boolean;
+var
+  LHandles: TList;
+  LIndex: Integer;
+begin
+  if not Assigned(FPendingEventConnects) or
+    not Assigned(AHandle) then
+    Exit(False);
+  LHandles := FPendingEventConnects.LockList();
+  try
+    LIndex := LHandles.IndexOf(AHandle^);
+    Result := LIndex >= 0;
+    if Result and
+      ARemove then
+      LHandles.Delete(LIndex);
+  finally
+    FPendingEventConnects.UnlockList();
+  end;
 end;
 
 // Every connect of a client that is not thread-safe, only the local ones of a client with CORE-6142
