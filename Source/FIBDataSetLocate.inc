@@ -794,7 +794,7 @@ begin
               if poTrimCharFields in Self.Options then
               begin
                L:=Length(StrValue) ;
-               while (L>0) and (PAnsiChar(p)[L-1]=' ') do
+               while (L>0) and (StrValue[L]=' ') do
                 Dec(L);
                SetLength(StrValue,L)
               end;

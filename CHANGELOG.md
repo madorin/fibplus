@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `Locate` in a text of more than 20 bytes, with `poTrimCharFields` and a case-insensitive, partial or
+  wildcard search, sometimes did not find an existing value.
 - `LoadFromStream` raised "Stream read error" for a stream that 7.x saved with `CachedUpdates`.
 
 ## [8.0.2] - 2027-01-01
