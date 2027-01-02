@@ -1826,9 +1826,10 @@ function TFIBStringField.SqlSubType: Integer;
 var
   fi: PFIBFieldDescr;
 begin
-  if (FieldKind <> fkData) or not(DataSet is TFIBDataSet) then
-    Result := -1
-  else
+  Result := -1;
+  // the list is empty in a closed dataset
+  if (FieldKind = fkData) and (FieldNo > 0) and (DataSet is TFIBDataSet) and
+    (FieldNo <= TFIBDataSet(DataSet).vFieldDescrList.Capacity) then
     begin
       fi := TFIBDataSet(DataSet).vFieldDescrList[FieldNo - 1];
       Result := fi.fdSubType;
@@ -5584,6 +5585,14 @@ begin
 end;
 
 {$DEFINE FIB_IMPLEMENT}
+// Bytes of a text in a place of MaxLength bytes: a value that fills it has no terminator
+function BufferTextLength(Text: PAnsiChar; MaxLength: Integer): Integer;
+begin
+  Result := 0;
+  while (Result < MaxLength) and (Text[Result] <> #0) do
+    Inc(Result);
+end;
+
 {$I FIBDataSetLocate.inc}
 // ^^^^InternalLocate implement
 {$UNDEF FIB_IMPLEMENT}
@@ -6395,7 +6404,7 @@ begin
                                   Inc(Data, SizeOf(Integer));
                                 end
                               else
-                                L := Q_StrLen(Data);
+                                L := BufferTextLength(Data, fi^.fdDataSize);
 
                               if L > fi^.fdDataSize then
                                 L := fi^.fdDataSize;
@@ -7747,14 +7756,20 @@ begin
             if (Source.Fields[i].FieldKind in [fkLookup, fkCalculated]) then
               CreateCalcFieldAs(Source.Fields[i]);
         end;
-      BindFields(True);
     end
   else
-    begin
-      FieldDefs.Update;
-      BindFields(True);
-    end;
+    FieldDefs.Update; // closes the cursor and clears the columns
+  // BindFields reads the character sets of the columns
+  vFieldDescrList.Assign(Source.vFieldDescrList);
+  vrdFieldCount := Source.vrdFieldCount;
+  BindFields(True);
   CopyFieldsProperties(Source, Self);
+  // Open adds the columns to the list
+  if not (drsInClone in FRunState) then
+    begin
+      vFieldDescrList.Clear;
+      vrdFieldCount := 0;
+    end;
 end;
 
 procedure TFIBCustomDataSet.Clone(DataSet: TFIBCustomDataSet; RecreateFields: Boolean; FullCopyProperties: Boolean = false);
@@ -7775,8 +7790,6 @@ begin
   {$IFDEF SUPPORT_ARRAY_FIELD}
         PrepareStreamFields;
   {$ENDIF}
-        vFieldDescrList.Assign(DataSet.vFieldDescrList);
-        vrdFieldCount := DataSet.vrdFieldCount;
         FBufferChunkSize := DataSet.FBufferChunkSize;
         FRecordSize := DataSet.FRecordSize;
         FCalcFieldsOffset := DataSet.FCalcFieldsOffset;
@@ -7799,6 +7812,11 @@ begin
         RefreshClientFields(false);
       end;
   finally
+    if not Active then
+      begin
+        vFieldDescrList.Clear;
+        vrdFieldCount := 0;
+      end;
     EnableControls;
     Exclude(FRunState, drsInClone);
   end;
@@ -8653,10 +8671,7 @@ begin
                 if Assigned(tf) then
                   begin
                     FKeyFieldsForBookMark.AddObject(tf.FieldName, TObject(BookmarkSize));
-                    if tf is TFIBStringField then
-                      BookmarkSize := BookmarkSize + SizeOf(Boolean) + tf.DataSize - 1
-                    else
-                      BookmarkSize := BookmarkSize + SizeOf(Boolean) + KeySize(tf, tf.DataSize);
+                    BookmarkSize := BookmarkSize + SizeOf(Boolean) + KeySize(tf, tf.DataSize);
                   end;
               end;
           end;
@@ -8730,20 +8745,20 @@ begin
                               if L < FieldSize then
                                 FieldSize := L;
                               if poTrimCharFields in Options then
-                                while PAnsiChar(Buffer + fi^.fdDataOfs + SizeOf(Integer))
-                                  [FieldSize - 1] = ' ' do
+                                while (FieldSize > 0) and (PAnsiChar(Buffer + fi^.fdDataOfs + SizeOf(Integer))
+                                  [FieldSize - 1] = ' ') do
                                   Dec(FieldSize);
                               Move(PAnsiChar(Buffer + fi^.fdDataOfs + SizeOf(Integer))^,
                                 PAnsiChar(PIsNull + SizeOf(Boolean))^, FieldSize);
                             end
                           else
                             begin
-                              L := Length(PAnsiChar(Buffer + fi^.fdDataOfs));
+                              L := BufferTextLength(PAnsiChar(Buffer + fi^.fdDataOfs), fi^.fdDataSize);
                               if L < FieldSize then
                                 FieldSize := L;
                               if poTrimCharFields in Options then
-                                while PAnsiChar(Buffer + fi^.fdDataOfs)
-                                  [FieldSize - 1] = ' ' do
+                                while (FieldSize > 0) and (PAnsiChar(Buffer + fi^.fdDataOfs)
+                                  [FieldSize - 1] = ' ') do
                                   Dec(FieldSize);
                               Move(PAnsiChar(Buffer + fi^.fdDataOfs)^,
                                 PAnsiChar(PIsNull + SizeOf(Boolean))^, FieldSize);

@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.9.5] - Unreleased
+
+### Fixed
+
+- `Locate` and `ExtLocate` in a `TFIBWideStringField` of up to 20 bytes read into the next field when
+  the value filled its place, as every `CHAR` value does: an existing value was not found, or one
+  with an extra character was ([#140](https://github.com/madorin/fibplus/pull/140)).
+- `GotoBookmark` with `cmkLimitedBufferSize` raised "string right truncation" for such a key.
+- `Locate` in a text of more than 20 bytes, with `poTrimCharFields` and a case-insensitive, partial or
+  wildcard search, sometimes did not find an existing value.
+- `LoadFromStream` raises an error for a stream of 8.0.3 or later (version 9), which it can't read.
+- `Clone` and `OpenAsClone` raised an access violation in a dataset that was not opened before, with
+  `UNICODE_TO_STRING_FIELDS`.
+
 ## [7.9.4] - 2027-01-01
 
 ### Added

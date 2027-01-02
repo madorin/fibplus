@@ -1400,7 +1400,8 @@ begin
           raise Exception.Create('Can''t load dataset cache from Stream.');
 
         ReadBuffer(Version, SizeOf(integer));
-        if Version < 7 then
+        // 8.0.0 to 8.0.2 write version 8, the records of version 9 have another layout
+        if (Version < 7) or (Version > 8) then
           raise Exception.Create
             ('Can''t load dataset cache from Stream.Incorrect version.');
 

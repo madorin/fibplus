@@ -776,9 +776,10 @@ begin
              end
              else
              begin
-              L:=StrScan(PAnsiChar(p),#0)-PAnsiChar(p);
-              if L>TField(fl.List^[i]).Size then
-               L:=TField(fl.List^[i]).Size;
+              if fi<>nil then
+               L:=BufferTextLength(PAnsiChar(p),fi^.fdDataSize)
+              else
+               L:=BufferTextLength(PAnsiChar(p),TField(fl.List^[i]).Size);
               if poTrimCharFields in Self.Options then
                while (L>0) and (PAnsiChar(p)[L-1]=' ') do
                 Dec(L);
@@ -801,7 +802,7 @@ begin
               if poTrimCharFields in Self.Options then
               begin
                L:=Length(StrValue) ;
-               while (L>0) and (PAnsiChar(p)[L-1]=' ') do
+               while (L>0) and (StrValue[L]=' ') do
                 Dec(L);
                SetLength(StrValue,L)
               end;
@@ -809,9 +810,10 @@ begin
              end
              else
              begin
-              L:=StrScan(PAnsiChar(p),#0)-PAnsiChar(p);
-              if L>TField(fl.List^[i]).Size then
-               L:=TField(fl.List^[i]).Size;
+              if fi<>nil then
+               L:=BufferTextLength(PAnsiChar(p),fi^.fdDataSize)
+              else
+               L:=BufferTextLength(PAnsiChar(p),TField(fl.List^[i]).Size);
 
               if poTrimCharFields in Self.Options then
               while (L>0) and (PAnsiChar(p)[L-1]=' ') do
@@ -886,9 +888,7 @@ begin
                 end
                 else
                 begin
-                  L:=StrScan(PAnsiChar(p),#0)-PAnsiChar(p);
-                  if L>TField(fl.List^[i]).DataSize-1 then
-                   L:=TField(fl.List^[i]).DataSize-1;
+                  L:=BufferTextLength(PAnsiChar(p),fi^.fdDataSize);
 
                   if poTrimCharFields in Self.Options then
                   while (L>0) and (PAnsiChar(p)[L-1]= ' ') do
