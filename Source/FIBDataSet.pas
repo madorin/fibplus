@@ -10974,9 +10974,6 @@ begin
                         (Byte(SqlSubType));
                   end;
                 tf := FindField(Name);
-                if (tf <> nil) and (tf.Size <> Size) then
-                  tf.Size := Size;
-
                 if (psUseGuidField in PrepareOptions) and (Size = 16) then
                   begin
                     RelTabName := FQSelect.Current[i].RelationName;
@@ -10985,10 +10982,12 @@ begin
                     if Assigned(fi) and fi.CanBeGUID then
                       begin
                         DataType := ftGuid;
-                        if (tf <> nil) then
-                          tf.Size := 38;
+                        Size := 38;
                       end
                   end;
+                // an open dataset can't set the size of a field, not even to the same value
+                if (tf <> nil) and (tf.Size <> Size) then
+                  tf.Size := Size;
 
               end;
             // All Doubles/Floats should be cast to doubles.
@@ -11111,18 +11110,12 @@ begin
           FieldNo := i + 1;
           if DataType <> ftUnknown then
             begin
-              if DataType = ftGuid then
+              with TFieldDef.Create(FieldDefs, Name, DataType, Size, false, FieldNo) do
                 begin
-                  with TFieldDef.Create(FieldDefs, Name, DataType, 38, false, FieldNo) do
-                    InternalCalcField := false
-                end
-              else
-                with TFieldDef.Create(FieldDefs, Name, DataType, Size, false, FieldNo) do
-                  begin
-                    InternalCalcField := false;
-                    if FieldPrecision > 0 then
-                      Precision := FieldPrecision;
-                  end;
+                  InternalCalcField := false;
+                  if FieldPrecision > 0 then
+                    Precision := FieldPrecision;
+                end;
             end;
         end;
   finally

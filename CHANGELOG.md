@@ -21,6 +21,8 @@
 - `LoadFromStream` raised "Stream read error" for a stream that 7.x saved with `CachedUpdates`.
 - `Clone` and `OpenAsClone` raised an access violation in a dataset that was not opened before, with
   `UNICODE_TO_STRING_FIELDS`.
+- `Clone` and `OpenAsClone` failed with "Cannot perform this operation on an open dataset" when the
+  source had a GUID column and `psUseGuidField`.
 
 ## [8.0.2] - 2027-01-01
 
