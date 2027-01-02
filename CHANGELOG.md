@@ -13,6 +13,8 @@
 - `LoadFromStream` raises an error for a stream of 8.0.3 or later (version 9), which it can't read.
 - `Clone` and `OpenAsClone` raised an access violation in a dataset that was not opened before, with
   `UNICODE_TO_STRING_FIELDS`.
+- `Clone` and `OpenAsClone` failed with "Cannot perform this operation on an open dataset" when the
+  source had a GUID column and `psUseGuidField`.
 
 ## [7.9.4] - 2027-01-01
 
