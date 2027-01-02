@@ -2,6 +2,10 @@
 
 ## [8.0.3] - Unreleased
 
+### Fixed
+
+- `LoadFromStream` raised "Stream read error" for a stream that 7.x saved with `CachedUpdates`.
+
 ## [8.0.2] - 2027-01-01
 
 ### Added

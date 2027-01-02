@@ -1018,10 +1018,12 @@ begin
       ReadBuffer(FBlockSize, SizeOf(Integer));
       ReadBuffer(FInOutRecordSize, SizeOf(Integer));
       ReadBuffer(FStrFieldCount, SizeOf(Integer));
+      // 7.x kept the count in two bytes and wrote four: the others are not a part of it
+      FStrFieldCount := FStrFieldCount and $FFFF;
       ReadBuffer(FSaveChangeLog, SizeOf(Boolean));
       ReadBuffer(FRecordCount, SizeOf(Integer));
       // the records of the blocks have the size given to the constructor
-      if (FBlockSize < FRecordSize) or (FInOutRecordSize < 0) or (FStrFieldCount < 0) or (FRecordCount < 0) then
+      if (FBlockSize < FRecordSize) or (FInOutRecordSize < 0) or (FRecordCount < 0) then
         raise EFIBMemoryManagerError.Create('Can''t load cache: incompatible sizes');
       FRecInBlock := FBlockSize div FRecordSize;
       ReallocMem(FOldBuffer, FInOutRecordSize);
