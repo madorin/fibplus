@@ -348,6 +348,9 @@ type
 
     procedure BeginCall;
     procedure EndCall;
+    // BeginCall and EndCall of a call that connects; the result goes to EndConnect
+    function BeginConnect(ConnectString: PAnsiChar; Len: Integer): Boolean;
+    procedure EndConnect(Locked: Boolean);
     function GetLibName: string;
     // the next four are deprecated in IFIBClientLibrary
     function GetIBClientVersion: Integer;
@@ -641,6 +644,7 @@ var
 
 var
   ClientLibrariesLock: TCriticalSection;
+  ConnectLock: TCriticalSection;
 
 function GetClientLibrary(const aLibName: string): IFIBClientLibrary;
 var
@@ -727,6 +731,40 @@ begin
   else
     Result := False;
   end;
+end;
+
+// The local (XNET) connect of these Firebird clients changes a name that the other connects read:
+// "connection lost to database" (CORE-6142, fixed in 3.0.5 and after 2.5.9)
+function LocalConnectThreadSafe(const Version: TFIBVersion): Boolean;
+begin
+{$IFDEF WINDOWS}
+  Result := (Version.Product <> fpFirebird) or (Version.Major > 3) or
+    (Version.Major = 3) and ((Version.Minor > 0) or (Version.Release >= 5)) or
+    (Version.Major = 2) and (Version.Minor = 5) and (Version.Release >= 10);
+{$ELSE}
+  Result := True;
+{$ENDIF}
+end;
+
+// No host: a path, an alias, service_mgr or xnet://
+function IsLocalConnectString(const S: AnsiString): Boolean;
+var
+  p: Integer;
+begin
+  p := Pos(AnsiString(':'), S);
+  if p = 0 then
+    Result := (Copy(S, 1, 2) <> '\\') and (Copy(S, 1, 2) <> '//')
+  else if p = 2 then
+    Result := S[1] in ['A' .. 'Z', 'a' .. 'z']
+  else
+    Result := SameText(string(Copy(S, 1, p + 2)), 'xnet://');
+end;
+
+// The quoted name in CREATE DATABASE 'name' ...
+function CreateDatabaseName(const Statement: AnsiString): AnsiString;
+begin
+  Result := Copy(Statement, Pos(AnsiString(''''), Statement) + 1, MaxInt);
+  Result := Copy(Result, 1, Pos(AnsiString(''''), Result) - 1);
 end;
 
 function ParseClientVersion(const S: string): TFIBVersion;
@@ -865,13 +903,15 @@ end;
 function TFIBClientLibrary.isc_attach_database(status_vector: PISC_STATUS;
   db_name_length: Short; db_name: PAnsiChar; db_handle: PISC_DB_HANDLE;
   parm_buffer_length: Short; parm_buffer: PAnsiChar): ISC_STATUS;
+var
+  Locked: Boolean;
 begin
-  BeginCall;
+  Locked := BeginConnect(db_name, db_name_length);
   try
-    Result := Fisc_attach_database(status_vector, db_name_length, db_name, db_handle, parm_buffer_length, parm_buffer)
+    Result := Fisc_attach_database(status_vector, db_name_length, db_name, db_handle, parm_buffer_length, parm_buffer);
   finally
-    EndCall;
-  end
+    EndConnect(Locked);
+  end;
 end;
 
 function TFIBClientLibrary.isc_blob_info(status_vector: PISC_STATUS;
@@ -1286,13 +1326,22 @@ end;
 function TFIBClientLibrary.isc_dsql_execute_immediate(status_vector: PISC_STATUS;
   db_handle: PISC_DB_HANDLE; tran_handle: PISC_TR_HANDLE; length: UShort;
   statement: PAnsiChar; dialect: UShort; xsqlda: PXSQLDA): ISC_STATUS;
+var
+  Locked: Boolean;
 begin
-  BeginCall;
+  // without an attachment it is a CREATE DATABASE, which connects
+  if db_handle^ = nil then
+    Locked := BeginConnect(PAnsiChar(CreateDatabaseName(statement)), 0)
+  else
+  begin
+    Locked := False;
+    BeginCall;
+  end;
   try
-    Result := Fisc_dsql_execute_immediate(status_vector, db_handle, tran_handle, length, statement, dialect, xsqlda)
+    Result := Fisc_dsql_execute_immediate(status_vector, db_handle, tran_handle, length, statement, dialect, xsqlda);
   finally
-    EndCall;
-  end
+    EndConnect(Locked);
+  end;
 end;
 
 function TFIBClientLibrary.isc_dsql_exec_immed2(status_vector: PISC_STATUS;
@@ -1571,16 +1620,17 @@ end;
 function TFIBClientLibrary.isc_service_attach(status_vector: PISC_STATUS;
   isc_arg2: UShort; isc_arg3: PAnsiChar; service_handle: PISC_SVC_HANDLE;
   isc_arg5: UShort; isc_arg6: PAnsiChar): ISC_STATUS;
+var
+  Locked: Boolean;
 begin
-  if Assigned(Fisc_service_attach) then
-    try
-      BeginCall;
-      Result := Fisc_service_attach(status_vector, isc_arg2, isc_arg3, service_handle, isc_arg5, isc_arg6)
-    finally
-      EndCall;
-    end
-  else
+  if not Assigned(Fisc_service_attach) then
     raise EFIBAPICallException.Create(Format(SCantFindApiProc, ['isc_service_attach', FLibraryName]));
+  Locked := BeginConnect(isc_arg3, isc_arg2);
+  try
+    Result := Fisc_service_attach(status_vector, isc_arg2, isc_arg3, service_handle, isc_arg5, isc_arg6);
+  finally
+    EndConnect(Locked);
+  end;
 end;
 
 function TFIBClientLibrary.isc_service_detach(status_vector: PISC_STATUS; service_handle: PISC_SVC_HANDLE): ISC_STATUS;
@@ -1931,6 +1981,33 @@ begin
 {$ENDIF}
 end;
 
+// Every connect of a client that is not thread-safe, only the local ones of a client with CORE-6142
+function TFIBClientLibrary.BeginConnect(ConnectString: PAnsiChar; Len: Integer): Boolean;
+var
+  S: AnsiString;
+begin
+  BeginCall;
+  Result := not FIBClientThreadSafe(FVersion);
+  if not Result and not LocalConnectThreadSafe(FVersion) then
+  begin
+    // length 0: null terminated
+    if Len > 0 then
+      SetString(S, ConnectString, Len)
+    else
+      S := ConnectString;
+    Result := IsLocalConnectString(S);
+  end;
+  if Result then
+    ConnectLock.Acquire;
+end;
+
+procedure TFIBClientLibrary.EndConnect(Locked: Boolean);
+begin
+  if Locked then
+    ConnectLock.Release;
+  EndCall;
+end;
+
 function TFIBClientLibrary.LibraryFilePath: string;
 var
   buffer: array [0 .. 1024] of Char;
@@ -2025,10 +2102,12 @@ initialization
 
 ClientLibraries := TInterfaceList.Create;
 ClientLibrariesLock := TCriticalSection.Create;
+ConnectLock := TCriticalSection.Create;
 
 finalization
 
 ClientLibraries.Free;
 FreeAndNil(ClientLibrariesLock);
+FreeAndNil(ConnectLock);
 
 end.

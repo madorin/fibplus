@@ -26,6 +26,10 @@ A dataset keeps every text with its length. Before, a `CHAR` or `VARCHAR` value 
 - `TFIBDataSet.SaveToStream` and `SaveToFile` write stream version 9. Streams of versions 7 and 8 are still read. Older versions of FIBPlus can't read the new streams: update all the applications that exchange such files together. Versions 8.0.0 to 8.0.2 and 7.9.5 raise an error; 7.9.0 to 7.9.4 load the file without one and show wrong texts.
 - A zero byte in a short text is an ordinary character, as in a longer one: `AsNativeData` and `RecordFieldValue` return the bytes after it, and `Locate` compares them. This matters only for binary data in a column of another character set than `OCTETS`.
 
+#### Local connects with an older Firebird client
+
+On Windows, the local connects (a `DBName` without a server, or with `xnet://`) of a Firebird 2.5 or 3.0.0 to 3.0.4 client also run one at a time, together with those of services and `CreateDatabase`: a client bug ([CORE-6142](https://github.com/FirebirdSQL/firebird/issues/6391)) makes parallel ones fail with "connection lost to database". TCP connects stay parallel. In 8.0.2 they ran in parallel. See [Connections](connections.md).
+
 ## 8.0.2
 
 ### Changed behavior

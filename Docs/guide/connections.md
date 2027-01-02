@@ -36,6 +36,8 @@ if not Database.Connected then
 
 Connects from several threads run at the same time, so a server that does not answer holds only its own connect. A client library older than Firebird 2.5 or InterBase 2009 is not thread-safe: with it the attach runs inside a global lock, and connects started in other threads wait for it. The login dialog is shown before, outside the lock.
 
+On Windows, the local connects (a `DBName` without a server, or with `xnet://`) of a Firebird 2.5 or 3.0.0 to 3.0.4 client also run one at a time, together with those of services and `CreateDatabase`: a client bug ([CORE-6142](https://github.com/FirebirdSQL/firebird/issues/6391)) makes parallel ones fail with "connection lost to database". TCP connects stay parallel. The same bug can silently lose an event registration made during a local connect. To avoid it completely, use a Firebird 3.0.5+ client; where that is not possible and the server runs as a service, set `IpcName = Global\FIREBIRD` in the `firebird.conf` of the client.
+
 `SQLDialect` is `3` unless you set it. When the database has a lower dialect than `SQLDialect`, `SQLDialect` is lowered to the database dialect after the attach. While connected, a dialect above the database dialect raises.
 
 ## Connection parameters
@@ -60,7 +62,7 @@ At run time, changing `DBName` or `DBParams` while connected raises. Changing `L
 
 ### Encrypted databases
 
-For a database that uses a *Firebird 3+* crypt plugin, give the key before connecting with `CryptKey`, or answer the request of the server in `OnCryptKeyRequest`. `CryptKey` is not published, so it is never stored in the form. The event starts with `Key` set to `CryptKey` and runs in the connecting thread.
+For a database that uses a *Firebird 3+* crypt plugin, give the key before connecting with `CryptKey`, or answer the request of the server in `OnCryptKeyRequest`. `CryptKey` is not published, so it is never stored in the form. The event starts with `Key` set to `CryptKey` and runs in the connecting thread. When the connects run one at a time (see [above](#connect-in-code)), a handler must not wait for a thread that connects too, for example with `TThread.Synchronize`.
 
 ```delphi
 Database.CryptKey := AnsiString('MySecretKey');

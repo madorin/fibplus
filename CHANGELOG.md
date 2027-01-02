@@ -11,6 +11,10 @@
 
 ### Fixed
 
+- Local connects (XNET) from several threads sometimes failed with "connection lost to database" with a
+  Firebird 2.5 or 3.0.0 to 3.0.4 client on Windows, since 8.0.2. They run one at a time again, and so do
+  the local connects of services and `CreateDatabase`
+  ([#141](https://github.com/madorin/fibplus/pull/141)).
 - `Locate` and `ExtLocate` in a `TFIBWideStringField` of up to 20 bytes read into the next field when
   the value filled its place, as every `CHAR` value does: an existing value was not found, or one
   with an extra character was ([#140](https://github.com/madorin/fibplus/pull/140)).

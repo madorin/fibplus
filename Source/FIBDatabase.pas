@@ -1121,7 +1121,7 @@ type
   end;
 
 var
-  ConnectLock: TCriticalSection;
+  ConnectionSerialLock: TCriticalSection;
   LastConnectionSerial: Integer = 0;
 
 type
@@ -1139,12 +1139,12 @@ end;
 
 function NextConnectionSerial: Integer;
 begin
-  ConnectLock.Acquire;
+  ConnectionSerialLock.Acquire;
   try
     Inc(LastConnectionSerial);
     Result := LastConnectionSerial;
   finally
-    ConnectLock.Release;
+    ConnectionSerialLock.Release;
   end;
 end;
 
@@ -3107,7 +3107,7 @@ var
   isc_res: ISC_STATUS;
   i: Integer;
   SV: PISC_STATUS;
-  UseCryptKey, Serialize: Boolean;
+  UseCryptKey: Boolean;
   DoConnect: Boolean;
   AttachName: AnsiString;
   UTF8Name: UTF8String;
@@ -3167,31 +3167,22 @@ begin
     end
   else
     AttachName := EncodeParam('DBName', FDBName, FIBCodePageSystem);
-  // an older client attaches one thread at a time; a newer one does not wait for a slow server
-  Serialize := not FIBClientThreadSafe(FClientLibrary.Version);
-  if Serialize then
-    ConnectLock.Acquire;
-  try
-    SV := StatusVector;
-    // The crypt callback is per thread, set only around this attachment
-    UseCryptKey := (FCryptKey <> '') or Assigned(FOnCryptKeyRequest);
-    if UseCryptKey then
-      begin
-        if FCryptKeyCallback = nil then
-          FCryptKeyCallback := TFIBCryptKeyCallback.Create(Self, DoCryptKeyRequest);
-        Call(FCryptKeyCallback.Activate(FClientLibrary, SV), True);
-      end;
-    try
-      // length 0: null terminated
-      isc_res := Call(FClientLibrary.isc_attach_database(SV, 0,
-        PAnsiChar(AttachName), @FHandle, FDPBLength, FDPB), False);
-    finally
-      if UseCryptKey then
-        FCryptKeyCallback.Deactivate(FClientLibrary);
+  SV := StatusVector;
+  // The crypt callback is per thread, set only around this attachment
+  UseCryptKey := (FCryptKey <> '') or Assigned(FOnCryptKeyRequest);
+  if UseCryptKey then
+    begin
+      if FCryptKeyCallback = nil then
+        FCryptKeyCallback := TFIBCryptKeyCallback.Create(Self, DoCryptKeyRequest);
+      Call(FCryptKeyCallback.Activate(FClientLibrary, SV), True);
     end;
+  try
+    // length 0: null terminated
+    isc_res := Call(FClientLibrary.isc_attach_database(SV, 0,
+      PAnsiChar(AttachName), @FHandle, FDPBLength, FDPB), False);
   finally
-    if Serialize then
-      ConnectLock.Release
+    if UseCryptKey then
+      FCryptKeyCallback.Deactivate(FClientLibrary);
   end;
 
   if isc_res > 0 then
@@ -6051,13 +6042,13 @@ end;
 
 initialization
 
-ConnectLock := TCriticalSection.Create;
+ConnectionSerialLock := TCriticalSection.Create;
 DefDataBase := nil;
 DatabaseList := TThreadList.Create;
 
 finalization
 
 CleanDatabaseList;
-ConnectLock.Free;
+ConnectionSerialLock.Free;
 
 end.
