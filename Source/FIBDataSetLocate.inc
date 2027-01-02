@@ -489,6 +489,7 @@ var
   p:Pointer;
   ValueIsString:Boolean;
   L:Integer;
+  TextLength: Integer; // of a text in the record or in LocateCalcBuffer
   cResult: Integer;
   InitStrValue:Boolean;
   ts:TTimeStamp;
@@ -734,6 +735,17 @@ begin
           end;
         end;
         fdt  :=TField(fl.List^[i]).DataType;
+        TextLength := 0;
+        if (p <> nil) and not ValueIsString and (fdt in [ftString, ftWideString]) then
+          if fi = nil then
+          begin
+            // a calculated value has a terminator
+            TextLength := Length(PAnsiChar(p));
+            if TextLength > TField(fl.List^[i]).Size then
+              TextLength := TField(fl.List^[i]).Size;
+          end
+          else
+            TextLength := fi^.ReadText(PAnsiChar(p));
         CodePage := CodePages[i];
         if (fdt = ftString) and (CodePage <> 0) then
           fdt := ftWideString;
@@ -770,9 +782,7 @@ begin
              end
              else
              begin
-              L := Length(PAnsiChar(p));
-              if L>TField(fl.List^[i]).Size then
-               L:=TField(fl.List^[i]).Size;
+              L := TextLength;
               if poTrimCharFields in Self.Options then
                while (L>0) and (PAnsiChar(p)[L-1]=' ') do
                 Dec(L);
@@ -801,9 +811,7 @@ begin
              end
              else
              begin
-              L := Length(PAnsiChar(p));
-              if L>TField(fl.List^[i]).Size then
-               L:=TField(fl.List^[i]).Size;
+              L := TextLength;
 
               if poTrimCharFields in Self.Options then
               while (L>0) and (PAnsiChar(p)[L-1]=' ') do
@@ -860,9 +868,7 @@ begin
                 end
                 else
                 begin
-                  L := Length(PAnsiChar(p));
-                  if L>TField(fl.List^[i]).DataSize-1 then
-                   L:=TField(fl.List^[i]).DataSize-1;
+                  L := TextLength;
 
                   if poTrimCharFields in Self.Options then
                   while (L>0) and (PAnsiChar(p)[L-1]= ' ') do

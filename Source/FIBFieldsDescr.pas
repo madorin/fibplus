@@ -20,7 +20,7 @@ interface
 {$I FIB.inc}
 
 uses
-  Classes, IB_Externals;
+  Classes, IB_Externals, ibase;
 
 type
 
@@ -40,7 +40,11 @@ type
     fdRelationTable: string;
     fdRelationField: string;
     fdTableAlias: string;
-
+    // A text in the record is an Integer length and its bytes, without a terminator. A GUID and a
+    // DB_KEY are fdDataSize raw bytes
+    function HasTextLength: Boolean;
+    // Moves Data from the place of the field to the first byte of its text and returns the length
+    function ReadText(var Data: PAnsiChar): Integer;
   end;
 
   PFIBFieldDescr = ^TFIBFieldDescr;
@@ -75,6 +79,35 @@ implementation
 
 uses
   FIBPlatforms, FIBProps, StrUtil;
+
+{ TFIBFieldDescr }
+
+function TFIBFieldDescr.HasTextLength: Boolean;
+begin
+  Result := ((fdDataType = SQL_TEXT) or (fdDataType = SQL_VARYING)) and not fdIsDBKey and
+    (fdAddedFields <> atfGuidField);
+end;
+
+function TFIBFieldDescr.ReadText(var Data: PAnsiChar): Integer;
+begin
+  if HasTextLength then
+  begin
+    Result := PInteger(Data)^;
+    // a damaged stream can hold any length
+    if Result < 0 then
+      Result := 0
+    else if Result > fdDataSize then
+      Result := fdDataSize;
+    Inc(Data, SizeOf(Integer));
+  end
+  else
+  begin
+    // a DB_KEY as text: up to its first zero
+    Result := 0;
+    while (Result < fdDataSize) and (Data[Result] <> #0) do
+      Inc(Result);
+  end;
+end;
 
 { TFIBFieldDescrList }
 

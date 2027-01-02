@@ -2,11 +2,25 @@
 
 ## [8.0.3] - Unreleased
 
+### Changed
+
+- A dataset keeps the length of a short text (up to 20 bytes) in the record, as it did for the longer
+  ones. `TFIBDataSet.SaveToStream` writes stream version 9, which older versions can't read; the
+  versions 7 and 8 are still read. See
+  [Upgrading](Docs/guide/upgrading.md#short-texts-and-dataset-streams).
+
 ### Fixed
 
+- `Locate` and `ExtLocate` in a `TFIBWideStringField` of up to 20 bytes read into the next field when
+  the value filled its place, as every `CHAR` value does: an existing value was not found, or one
+  with an extra character was ([#140](https://github.com/madorin/fibplus/pull/140)).
+- `GotoBookmark` with `cmkLimitedBufferSize` raised "string right truncation" for such a key.
 - `Locate` in a text of more than 20 bytes, with `poTrimCharFields` and a case-insensitive, partial or
   wildcard search, sometimes did not find an existing value.
+- A text of up to 20 bytes with a zero byte was cut at the zero, or lost the zeros at its end.
 - `LoadFromStream` raised "Stream read error" for a stream that 7.x saved with `CachedUpdates`.
+- `Clone` and `OpenAsClone` raised an access violation in a dataset that was not opened before, with
+  `UNICODE_TO_STRING_FIELDS`.
 
 ## [8.0.2] - 2027-01-01
 

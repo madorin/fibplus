@@ -96,6 +96,9 @@ type
     procedure MoveRecord(OldRecno, NewRecno: Integer);
     procedure SaveToStream(Stream: TStream; SeekBegin: Boolean; CacheSize: Integer = 32 * 1024);
     procedure LoadFromStream(Stream: TStream; SeekBegin: Boolean);
+    // Inserts an Integer length before the texts at Offsets (ascending) of every loaded record; a
+    // text ends at its first zero or takes all its Sizes bytes
+    procedure AddTextLengths(const Offsets, Sizes: array of Integer);
     procedure Insert(RecordNo: Integer);
     procedure CancelInsert(RecordNo: Integer);
     function BookMarkByRecord(RecordNo: Integer): Integer;
@@ -1077,6 +1080,56 @@ begin
         Stream.ReadBuffer(FMapRecords.List^[i], SizeOf(Integer));
     end
 
+end;
+
+procedure TFIBRecordsCache.AddTextLengths(const Offsets, Sizes: array of Integer);
+var
+  i, j, k, L, Shift, OldPos, NewRecordSize, NewBlockSize: Integer;
+  NewBlock: Pointer;
+  Source, Dest: TFIBDataBuffer;
+begin
+  // the offsets come from the stream
+  OldPos := 0;
+  for k := 0 to High(Offsets) do
+    begin
+      if (Offsets[k] < OldPos) or (Sizes[k] < 0) or (Sizes[k] > FRecordSize - Offsets[k]) then
+        raise EFIBMemoryManagerError.Create('Can''t load cache: incorrect field offset');
+      OldPos := Offsets[k] + Sizes[k];
+    end;
+
+  Shift := Length(Offsets) * SizeOf(Integer);
+  NewRecordSize := FRecordSize + Shift;
+  // the records stay in the same blocks
+  NewBlockSize := FRecInBlock * NewRecordSize;
+  for i := 0 to BlockCount - 1 do
+    begin
+      NewBlock := AllocMem(NewBlockSize);
+      for j := 0 to FRecInBlock - 1 do
+        begin
+          Source := TFIBDataBuffer(FBlocks.List^[i]) + j * FRecordSize;
+          Dest := TFIBDataBuffer(NewBlock) + j * NewRecordSize;
+          OldPos := 0;
+          for k := 0 to High(Offsets) do
+            begin
+              Move(Source[OldPos], Dest[OldPos + k * SizeOf(Integer)], Offsets[k] - OldPos);
+              OldPos := Offsets[k];
+              L := 0;
+              while (L < Sizes[k]) and (PAnsiChar(Source)[OldPos + L] <> #0) do
+                Inc(L);
+              PInteger(@Dest[OldPos + k * SizeOf(Integer)])^ := L;
+            end;
+          Move(Source[OldPos], Dest[OldPos + Shift], FRecordSize - OldPos);
+        end;
+      FreeMem(FBlocks.List^[i]);
+      FBlocks.List^[i] := NewBlock;
+    end;
+  FRecordSize := NewRecordSize;
+  FBlockSize := NewBlockSize;
+  Inc(FInOutRecordSize, Shift);
+  ReallocMem(FOldBuffer, FInOutRecordSize);
+  ClearOldBuffer;
+  for i := 1 to FStrFieldCount do
+    Inc(FStringFieldOffsets^[i], Shift);
 end;
 
 procedure TFIBRecordsCache.InitializeMap;

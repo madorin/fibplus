@@ -2081,9 +2081,10 @@ function TFIBStringField.SqlSubType: Integer;
 var
   fi: PFIBFieldDescr;
 begin
-  if (FieldKind <> fkData) or not (DataSet is TFIBCustomDataSet) then
-    Result := -1
-  else
+  Result := -1;
+  // the list is empty in a closed dataset
+  if (FieldKind = fkData) and (FieldNo > 0) and (DataSet is TFIBCustomDataSet) and
+    (FieldNo <= TFIBCustomDataSet(DataSet).FFieldDescrList.Capacity) then
     begin
       fi := TFIBCustomDataSet(DataSet).FFieldDescrList[FieldNo - 1];
       Result := fi.fdSubType;
@@ -5226,6 +5227,7 @@ var
   pbd: PFIBFieldStreamArray;
   i, j, C: Integer;
   LocalData: TFIBDataBuffer;
+  FieldData: TRecordBuffer; // place of the field in the record
   StopFetching: Boolean;
   qda: TFIBXSQLDA;
   FieldLength: Integer;
@@ -5278,9 +5280,9 @@ begin
                   SQL_VARYING, SQL_TEXT:
                     begin
                       if fi^.fdIsSeparateString then
-                        begin
-                          FRecordsCache.ClearStringValue(fi^.fdStrIndex, RecordNumber);
-                        end;
+                        FRecordsCache.ClearStringValue(fi^.fdStrIndex, RecordNumber)
+                      else if fi^.HasTextLength then
+                        PInteger(@Buffer[fi^.fdDataOfs - DiffSizesRecData])^ := 0;
                       Continue;
                     end;
                   SQL_BLOB, SQL_ARRAY: ;
@@ -5314,47 +5316,39 @@ begin
                   begin
                     PInt64(@Buffer[fi^.fdDataOfs - DiffSizesRecData])^ := PInt64(LocalData)^
                   end;
-              SQL_VARYING:
+              SQL_VARYING, SQL_TEXT:
                 begin
-                  FieldLength := PWord(LocalData)^;
-                  // It is isc_vax_integer(LocalData, 2);
-                  if FieldLength = 0 then
+                  if fi^.fdDataType = SQL_VARYING then
                     begin
-                      if fi^.fdIsSeparateString then
-                        FRecordsCache.ClearStringValue(fi^.fdStrIndex, RecordNumber)
-                      else
-                        FillChar(Buffer[fi^.fdDataOfs - DiffSizesRecData], fi^.fdDataSize, 0)
+                      FieldLength := PWord(LocalData)^;
+                      // It is isc_vax_integer(LocalData, 2);
+                      Inc(PByte(LocalData), 2);
                     end
                   else
-                    begin
-                      Inc(PByte(LocalData), 2);
-                      if FieldLength < fi^.fdDataSize then
-                        PAnsiChar(LocalData)[FieldLength] := #0;
+                    FieldLength := fi^.fdDataSize;
 
-                      if fi^.fdIsSeparateString then
-                        FRecordsCache.SetStringFromPChar(fi^.fdStrIndex, RecordNumber,
-                          PAnsiChar(LocalData), FieldLength, false)
-                      else
+                  if not fi^.fdIsSeparateString then
+                    begin
+                      if FieldLength > fi^.fdDataSize then
+                        FieldLength := fi^.fdDataSize;
+                      FieldData := Buffer + fi^.fdDataOfs - DiffSizesRecData;
+                      if fi^.HasTextLength then
                         begin
-                          // no bytes of the previous row after the value
-                          if FieldLength < fi^.fdDataSize then
-                            FillChar(PAnsiChar(LocalData)[FieldLength], fi^.fdDataSize - FieldLength, 0);
-                          Move(LocalData^, Buffer[fi^.fdDataOfs - DiffSizesRecData], fi^.fdDataSize);
-                        end;
-                    end;
+                          PInteger(FieldData)^ := FieldLength;
+                          Inc(FieldData, SizeOf(Integer));
+                        end
+                      else
+                        FillChar(FieldData^, fi^.fdDataSize, 0);
+                      Move(LocalData^, FieldData^, FieldLength);
+                    end
+                  else if fi^.fdDataType = SQL_TEXT then
+                    FRecordsCache.SetStringFromPChar(fi^.fdStrIndex, RecordNumber, PAnsiChar(LocalData), -1, True)
+                  else if FieldLength = 0 then
+                    FRecordsCache.ClearStringValue(fi^.fdStrIndex, RecordNumber)
+                  else
+                    FRecordsCache.SetStringFromPChar(fi^.fdStrIndex, RecordNumber, PAnsiChar(LocalData), FieldLength,
+                      false);
                 end;
-              SQL_TEXT:
-                if fi^.fdIsSeparateString then
-                  begin
-                    FRecordsCache.SetStringFromPChar(fi^.fdStrIndex, RecordNumber, PAnsiChar(LocalData), -1, True);
-                  end
-                else
-                  begin
-                    if not fdIsNull then
-                      Move(LocalData^, Buffer[fi^.fdDataOfs - DiffSizesRecData], fi^.fdDataSize)
-                    else
-                      FillChar(Buffer[fi^.fdDataOfs - DiffSizesRecData], fi^.fdDataSize, 0)
-                  end;
 
               else
                 // BLOBS and BOOLEAN BLOB_ID
@@ -5510,6 +5504,8 @@ begin
         begin
           fi^.fdStrIndex := -1;
           fi^.fdDataOfs := FRecordSize;
+          if fi^.HasTextLength then
+            Inc(FieldBufSize, SizeOf(Integer));
           Inc(FRecordSize, FieldBufSize);
           Inc(FBlockReadSize, FieldBufSize);
         end;
@@ -6581,16 +6577,7 @@ begin
                           case fi^.fdAddedFields of
                             atfGuidField: cur_param.AsGuid := PGuid(Data)^;
                             else
-                              if fi^.fdIsSeparateString then
-                                begin
-                                  L := PInteger(Data)^;
-                                  Inc(Data, SizeOf(Integer));
-                                end
-                              else
-                                L := Integer(Q_StrLen(Data));
-
-                              if L > fi^.fdDataSize then
-                                L := fi^.fdDataSize;
+                              L := fi^.ReadText(PAnsiChar(Data));
                               SetString(st, Data, L);
                               if L = 0 then
                                 TFriendSQLVAR(cur_param).SetAsStrData(L, '')
@@ -7934,14 +7921,20 @@ begin
             if (Source.Fields[i].FieldKind in [fkLookup, fkCalculated]) then
               CreateCalcFieldAs(Source.Fields[i]);
         end;
-      BindFields(True);
     end
   else
-    begin
-      FieldDefs.Update;
-      BindFields(True);
-    end;
+    FieldDefs.Update; // closes the cursor and clears the columns
+  // BindFields reads the character sets of the columns
+  FFieldDescrList.Assign(Source.FFieldDescrList);
+  FRecordFieldCount := Source.FRecordFieldCount;
+  BindFields(True);
   CopyFieldsProperties(Source, Self);
+  // Open adds the columns to the list
+  if not (drsInClone in FRunState) then
+    begin
+      FFieldDescrList.Clear;
+      FRecordFieldCount := 0;
+    end;
 end;
 
 procedure TFIBCustomDataSet.Clone(DataSet: TFIBCustomDataSet; RecreateFields: Boolean; FullCopyProperties: Boolean = false);
@@ -7961,8 +7954,6 @@ begin
   {$IFDEF SUPPORT_ARRAY_FIELD}
         PrepareStreamFields;
   {$ENDIF}
-        FFieldDescrList.Assign(DataSet.FFieldDescrList);
-        FRecordFieldCount := DataSet.FRecordFieldCount;
         FBufferChunkSize := DataSet.FBufferChunkSize;
         FRecordSize := DataSet.FRecordSize;
         FCalcFieldsOffset := DataSet.FCalcFieldsOffset;
@@ -7985,6 +7976,12 @@ begin
         RefreshClientFields(false);
       end;
   finally
+    if not Active then
+      begin
+        FFieldDescrList.Clear;
+        FRecordFieldCount := 0;
+        FreeAndNil(FRecordsCache);
+      end;
     EnableControls;
     Exclude(FRunState, drsInClone);
   end;
@@ -8978,10 +8975,7 @@ begin
                 if Assigned(tf) then
                   begin
                     FKeyFieldsForBookMark.AddObject(tf.FieldName, TObject(BookmarkSize));
-                    if tf is TFIBStringField then
-                      BookmarkSize := BookmarkSize + SizeOf(Boolean) + tf.DataSize - 1
-                    else
-                      BookmarkSize := BookmarkSize + SizeOf(Boolean) + KeySize(tf, tf.DataSize);
+                    BookmarkSize := BookmarkSize + SizeOf(Boolean) + KeySize(tf, tf.DataSize);
                   end;
               end;
           end;
@@ -9014,7 +9008,7 @@ var
   i, L: Integer;
   fi: PFIBFieldDescr;
   tf: TField;
-  PIsNull: PAnsiChar;
+  PIsNull, Text: PAnsiChar;
   FieldSize: Integer;
 begin
   if not IsEmpty then
@@ -9047,30 +9041,14 @@ begin
                       fi := FFieldDescrList[tf.FieldNo - 1];
                       if (tf.DataType in [ftWideString, ftString]) then
                         begin
-                          if fi^.fdIsSeparateString then
-                            begin
-                              L := PInteger(PAnsiChar(Buffer + fi^.fdDataOfs))^;
-                              if L < FieldSize then
-                                FieldSize := L;
-                              if poTrimCharFields in Options then
-                                while PAnsiChar(Buffer + fi^.fdDataOfs + SizeOf(Integer))
-                                  [FieldSize - 1] = ' ' do
-                                  Dec(FieldSize);
-                              Move(PAnsiChar(Buffer + fi^.fdDataOfs + SizeOf(Integer))^,
-                                PAnsiChar(PIsNull + SizeOf(Boolean))^, FieldSize);
-                            end
-                          else
-                            begin
-                              L := Length(PAnsiChar(Buffer + fi^.fdDataOfs));
-                              if L < FieldSize then
-                                FieldSize := L;
-                              if poTrimCharFields in Options then
-                                while PAnsiChar(Buffer + fi^.fdDataOfs)
-                                  [FieldSize - 1] = ' ' do
-                                  Dec(FieldSize);
-                              Move(PAnsiChar(Buffer + fi^.fdDataOfs)^,
-                                PAnsiChar(PIsNull + SizeOf(Boolean))^, FieldSize);
-                            end
+                          Text := PAnsiChar(Buffer + fi^.fdDataOfs);
+                          L := fi^.ReadText(Text);
+                          if L < FieldSize then
+                            FieldSize := L;
+                          if poTrimCharFields in Options then
+                            while (FieldSize > 0) and (Text[FieldSize - 1] = ' ') do
+                              Dec(FieldSize);
+                          Move(Text^, PAnsiChar(PIsNull + SizeOf(Boolean))^, FieldSize);
                         end
                       else
                         case fi^.fdDataType of
@@ -9151,6 +9129,8 @@ var
   tmpCurrency: Currency;
   tmpDateTime: TDateTime;
   BcdValue: TBcd;
+  Text: string;
+  L: Integer;
 
   // TDateTime of a calculated date/time field value (TDateTimeRec)
   function NativeToDateTime(Data: Pointer): TDateTime;
@@ -9222,35 +9202,23 @@ begin
             case fi^.fdDataType of
               SQL_VARYING, SQL_TEXT:
                 begin
-                  if fi^.fdIsSeparateString then
+                  if Field.DataType = ftGuid then
+                    Result := GUIDAsString(PGuid(p)^)
+                  else
                     begin
-                      case Field.DataType of
-                        ftString: Result := DecodeString(PFIBByteString(p)^, StringFieldCodePage(Field));
-                        ftWideString: Result := WideString(DecodeString(PFIBByteString(p)^, StringFieldCodePage(Field)));
-                      end;
-
+                      if fi^.fdIsSeparateString then
+                        Text := DecodeString(PFIBByteString(p)^, StringFieldCodePage(Field))
+                      else
+                        begin
+                          L := fi^.ReadText(PAnsiChar(p));
+                          Text := DecodeString(PAnsiChar(p), L, StringFieldCodePage(Field));
+                        end;
+                      if Field.DataType = ftWideString then
+                        Result := WideString(Text)
+                      else
+                        Result := Text;
                       if poTrimCharFields in FOptions then
                         Result := VarTrimRight(Result);
-                    end
-                  else
-                    case Field.DataType of
-                      ftString:
-                        begin
-                          Result := DecodeString(FastCopy(AnsiString(PAnsiChar(p)), 1, fi^.fdDataSize),
-                            StringFieldCodePage(Field));
-                          if poTrimCharFields in FOptions then
-                            Result := VarTrimRight(Result);
-                        end;
-                      ftWideString:
-                        begin
-                          // fdDataSize: bytes, Size: characters
-                          Result := WideString(DecodeString(FastCopy(AnsiString(PAnsiChar(p)), 1, fi^.fdDataSize),
-                            StringFieldCodePage(Field)));
-                          if poTrimCharFields in FOptions then
-                            Result := VarTrimRight(Result);
-                        end;
-                      ftGuid: Result := GUIDAsString(PGuid(p)^);
-
                     end;
                 end;
 
@@ -9777,40 +9745,15 @@ begin
             case fi^.fdDataType of
               SQL_VARYING, SQL_TEXT:
                 begin
-                  // LengthExp
-                  if fi^.fdIsSeparateString then
+                  if fi^.HasTextLength then
                     begin
-                      L := PInteger(Data)^;
-                      Inc(Data, SizeOf(Integer));
-                      if not(drsInFieldAsData in FRunState) then
-                        if (poTrimCharFields in FOptions) then
-                          begin
-                            while (L > 0) and (PAnsiChar(Data)[L - 1] = ' ') do
-                              Dec(L);
-                          end;
-                    end
-                  else if (Field.DataType = ftGuid) or fi^.fdIsDBKey then
-                    L := fi^.fdDataSize - 1
-                  else if drsInFieldAsData in FRunState then
-                    begin
-                      // the length is not stored: all bytes but the zeros that fill the rest
-                      L := fi^.fdDataSize;
-                      while (L > 0) and (PAnsiChar(Data)[L - 1] = #0) do
-                        Dec(L);
-                    end
-                  else if TFIBDataBuffer(Data)[0] <> ZeroData then
-                    begin
-                      L := 0;
-                      while (L < fi^.fdDataSize) and (PAnsiChar(Data)[L] <> #0) do
-                        Inc(L);
-                      if (poTrimCharFields in FOptions) then
-                        begin
-                          while (L > 0) and (PAnsiChar(Data)[L - 1] = ' ') do
-                            Dec(L);
-                        end;
+                      L := fi^.ReadText(PAnsiChar(Data));
+                      if not(drsInFieldAsData in FRunState) and (poTrimCharFields in FOptions) then
+                        while (L > 0) and (PAnsiChar(Data)[L - 1] = ' ') do
+                          Dec(L);
                     end
                   else
-                    L := 0;
+                    L := fi^.fdDataSize - 1;
                   if Field is TFIBStringField then
                     TFIBStringField(Field).FValueLength := L
                   else if Field is TFIBWideStringField then
@@ -12417,7 +12360,7 @@ begin
                   begin
                     rdFields[Field.FieldNo].fdIsNull := True;
                     fi := FFieldDescrList[Field.FieldNo - 1];
-                    if fi^.fdIsSeparateString then
+                    if fi^.HasTextLength then
                       PInteger(@Buff[fi^.fdDataOfs])^ := 0;
                   end
                 else
@@ -12461,19 +12404,13 @@ begin
                                   end;
                               end;
 
-                            if fi^.fdIsSeparateString then
+                            if fi^.HasTextLength then
                               begin
                                 PInteger(@Buff[fi^.fdDataOfs])^ := L;
                                 Move(Buffer^, Buff[fi^.fdDataOfs + SizeOf(Integer)], L);
-                                if (L < fi.fdDataSize) then
-                                  PAnsiChar(Buff)[fi^.fdDataOfs + SizeOf(Integer) + L] := #0
                               end
                             else
-                              begin
-                                Move(Buffer^, Buff[fi^.fdDataOfs], L);
-                                if (L < fi.fdDataSize) then
-                                  FillChar(PAnsiChar(Buff)[fi^.fdDataOfs + L], fi.fdDataSize - L, 0);
-                              end;
+                              Move(Buffer^, Buff[fi^.fdDataOfs], L);
                           end
                         else
                           case fi^.fdDataType of
@@ -13527,8 +13464,8 @@ const
   );
 
   StreamSignature: AnsiString = 'FIB$DATASET';
-  // 8: the names are in UTF-8
-  StreamVersion = 8;
+  // 8: the names are in UTF-8; 9: a short text in the record has its length
+  StreamVersion = 9;
 
 function UseFormat(const sFormat: string; Scale: Integer): string;
 var
@@ -14063,6 +14000,46 @@ var
     raise Exception.Create(Format(SFIBErrorUnableStreamLoad, [CmpFullName(Self)]));
   end;
 
+  // Up to version 8 a short text in the record has no length, a zero ends it when it does not fill
+  // its place
+  procedure AddTextLengths;
+  var
+    i, Count, Shift: Integer;
+    Offsets, Sizes: array of Integer;
+    fi: PFIBFieldDescr;
+  begin
+    SetLength(Offsets, FFieldDescrList.Capacity);
+    SetLength(Sizes, FFieldDescrList.Capacity);
+    Count := 0;
+    // the short fields are in the order of the columns, the separate strings follow them
+    for i := 0 to Pred(FFieldDescrList.Capacity) do
+    begin
+      fi := FFieldDescrList[i];
+      if fi^.fdIsSeparateString then
+        Continue;
+      Shift := Count * SizeOf(Integer);
+      if fi^.HasTextLength then
+      begin
+        Offsets[Count] := fi^.fdDataOfs - DiffSizesRecData;
+        Sizes[Count] := fi^.fdDataSize;
+        Inc(Count);
+      end;
+      Inc(fi^.fdDataOfs, Shift);
+    end;
+    if Count = 0 then
+      Exit;
+    SetLength(Offsets, Count);
+    SetLength(Sizes, Count);
+    FRecordsCache.AddTextLengths(Offsets, Sizes);
+    Shift := Count * SizeOf(Integer);
+    for i := 0 to Pred(FFieldDescrList.Capacity) do
+      if FFieldDescrList[i]^.fdIsSeparateString then
+        Inc(FFieldDescrList[i]^.fdDataOfs, Shift);
+    Inc(FRecordBufferSize, Shift);
+    Inc(FCalcFieldsOffset, Shift);
+    Inc(FBlockReadSize, Shift);
+  end;
+
 begin
   DisableControls;
   if not(csDesigning in ComponentState) then
@@ -14147,19 +14124,19 @@ begin
 
           ReadBuffer(FRecordCount, SizeOf(Integer));
           ReadBuffer(FDeletedRecords, SizeOf(Integer));
-          if not Assigned(FRecordsCache) then
-          begin
-            // the cached records hold the calculated fields as when the dataset is opened
-            FCalcFieldsSavedCache := poCacheCalcFields in Options;
-            if FCalcFieldsSavedCache then
-              FRecordsCache := TFIBRecordsCache.Create(CacheModelOptions.BufferChunks,
-                FRecordBufferSize, FBlockReadSize + CalcFieldsSize, FStringFieldCount)
-            else
-              FRecordsCache := TFIBRecordsCache.Create(CacheModelOptions.BufferChunks,
-                FRecordBufferSize, FBlockReadSize, FStringFieldCount);
-          end;
+          FreeAndNil(FRecordsCache);
+          // the cached records hold the calculated fields as when the dataset is opened
+          FCalcFieldsSavedCache := poCacheCalcFields in Options;
+          if FCalcFieldsSavedCache then
+            FRecordsCache := TFIBRecordsCache.Create(CacheModelOptions.BufferChunks,
+              FRecordBufferSize, FBlockReadSize + CalcFieldsSize, FStringFieldCount)
+          else
+            FRecordsCache := TFIBRecordsCache.Create(CacheModelOptions.BufferChunks,
+              FRecordBufferSize, FBlockReadSize, FStringFieldCount);
 
           FRecordsCache.LoadFromStream(Stream, False);
+          if Version < 9 then
+            AddTextLengths;
         except
           Close;
           raise;
@@ -14185,6 +14162,9 @@ begin
       end;
       First;
     finally
+      // a failed load leaves no records for the next one
+      if not Active then
+        FreeAndNil(FRecordsCache);
       Exclude(FRunState, drsInLoadFromStream);
       EnableControls
     end

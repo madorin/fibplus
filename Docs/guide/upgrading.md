@@ -8,11 +8,23 @@ Find the version you use now, then read every section above it, from the one jus
 
 | Version | Status | Notes |
 |---------|--------|-------|
+| [8.0.3](#803) | Unreleased | A new version of the dataset streams, and bug fixes. |
 | [8.0.2](#802) | 2027-01-01 | `TFIBDatabase.UnsupportedChars` for the characters that a code page lacks, parallel connects from several threads, every `OnUpdateRecord` action applied, lost event connections reported in `OnError`, and bug fixes. |
 | 8.0.1 | 2026-12-01 | `TFIBDatabase.OnWarning` for the warnings of successful server calls, `TFIBXSQLVAR.ServerNullable` for the nullability described by the server, and bug fixes. |
 | [8.0.0](#800) | 2026-11-01 | Delphi 2009 or later. Classes and units renamed from `TpFIB...` and `pFIB...` to `TFIB...` and `FIB...` (the old names stay as deprecated aliases), many other types, interfaces and routines renamed with the `FIB` prefix (the old type names stay as deprecated aliases), the `TpFIB...` components merged into the `TFIB...` ones, packages renamed, `TRParams` filled by `TPBMode`, translated error messages, and many bug fixes. |
 | [7.9.1](#791) | 2026-10-09 | Text in the code page of each column's character set, *Firebird 4+* statement and idle timeouts and read consistency, *Firebird 5+* parallel workers, an FMX login dialog package, and many bug fixes. |
 | [7.9.0](#790) | 2026-10-01 | First release of the community maintained FIBPlus. Based on the FIBPlus 7 sources of build 632 (2014-02-17). |
+
+## 8.0.3
+
+### Changed behavior
+
+#### Short texts and dataset streams
+
+A dataset keeps every text with its length. Before, a `CHAR` or `VARCHAR` value of a column of up to 20 bytes was kept without one and ended at its first zero byte.
+
+- `TFIBDataSet.SaveToStream` and `SaveToFile` write stream version 9. Streams of versions 7 and 8 are still read. Older versions of FIBPlus can't read the new streams: update all the applications that exchange such files together. Versions 8.0.0 to 8.0.2 and 7.9.5 raise an error; 7.9.0 to 7.9.4 load the file without one and show wrong texts.
+- A zero byte in a short text is an ordinary character, as in a longer one: `AsNativeData` and `RecordFieldValue` return the bytes after it, and `Locate` compares them. This matters only for binary data in a column of another character set than `OCTETS`.
 
 ## 8.0.2
 
