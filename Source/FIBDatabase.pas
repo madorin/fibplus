@@ -1087,6 +1087,9 @@ type
 implementation
 
 uses
+{$IFDEF WINDOWS}
+  Windows,
+{$ENDIF}
 {$IFNDEF NO_MONITOR}
   FIBSQLMonitor,
 {$ENDIF}
@@ -3093,6 +3096,24 @@ begin
   end;
 end;
 
+//------------------------------------------------------------------------------
+// 2027-01-02: Ertan
+// Concurrent local attaches through the Firebird 2.5 Windows client can
+// fail with isc_lost_db_connection even when each thread owns its handle.
+function SerializeAttach(const AVersion: TFIBVersion; const AName: string): Boolean;
+begin
+  Result := not FIBClientThreadSafe(AVersion);
+{$IFDEF WINDOWS}
+  if (AVersion.Product = fpFirebird) and
+    (AVersion.Major = 2) and (AVersion.Minor = 5) then
+    case Pos(':', AName) of
+      0: Result := (Copy(AName, 1, 2) <> '\\') and (Copy(AName, 1, 2) <> '//');
+      // A one-letter TCP host only denotes a drive if the drive exists.
+      2: Result := GetDriveType(PChar(Copy(AName, 1, 2) + '\')) > DRIVE_NO_ROOT_DIR;
+    end;
+{$ENDIF}
+end;
+
 (*
   * Open -
   *  Open a database connection.
@@ -3167,8 +3188,7 @@ begin
     end
   else
     AttachName := EncodeParam('DBName', FDBName, FIBCodePageSystem);
-  // an older client attaches one thread at a time; a newer one does not wait for a slow server
-  Serialize := not FIBClientThreadSafe(FClientLibrary.Version);
+  Serialize := SerializeAttach(FClientLibrary.Version, FDBName);
   if Serialize then
     ConnectLock.Acquire;
   try
